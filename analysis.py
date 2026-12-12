@@ -434,7 +434,7 @@ def sample_rectal_exact_conjugate() -> dict:
 
 
 def sample_altorki_exact_conjugate() -> dict:
-    """Exact Jeffreys Beta(0.5, 0.5) conjugate posteriors for Altorki & MISSILE."""
+#Exact Jeffreys Beta(0.5, 0.5) conjugate posteriors for Altorki & MISSILE
     rng = np.random.default_rng(SEED)
     return {
         "p01_mpr": rng.beta(2 + 0.5, 28 + 0.5, size=S_EXACT),
