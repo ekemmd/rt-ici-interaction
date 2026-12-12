@@ -1,0 +1,155 @@
+---
+title: "Evaluating Radiotherapy and Immune Checkpoint Inhibitor Interaction Across Randomized Trials"
+subtitle: "A Multi-Scale Bayesian Meta-Analysis on Bliss-Hazard and Logit Scales"
+date: last-modified
+format:
+  html:
+    title-block-banner: true
+---
+
+::: {.callout-important appearance="simple"}
+## Executive Summary
+Across randomized controlled trials (RCTs), there is **no universal RT × ICI synergy**.
+
+1. **Systemic Non-Irradiated Response (Primary Analysis, $J=5$ comparative RCTs):** Focal SBRT added to ICI yields a modest, heterogeneous pooled effect (**OR 1.49**, 95% CrI `0.74–2.83`; **95% predictive interval `0.38–5.52`**; Bliss-Hazard $I_{\mathrm{Bliss}} = +0.111$, 95% CrI `−0.014 to +0.236`). Exploratory post-hoc stratification isolates this signal to **ICI-naive metastatic NSCLC (OR 2.49)**, with no apparent effect in other or PD-(L)1-refractory cohorts (**OR 1.02**).
+2. **Early ER+/HER2− Breast Cancer (3-RCT Cross-Trial DiD, pCR):** Overall ITT interaction is **null** ($I_{\mathrm{Bliss}} = +0.041$, OR `1.14`). In the exploratory **PD-L1-negative subgroup** (`Neo-CheckRay` Arm 2 control: `1/29`), a consistent positive Bliss-Hazard interaction emerges (**$I_{\mathrm{Bliss}} = +0.239$**, 95% CrI `+0.034 to +0.514`, $\Pr > 0 = 98.8\%$; excess-over-Bliss `+19.4 pp`), concordant against both `CheckMate 7FL` (`+0.247`) and `KEYNOTE-756` (`+0.235`).
+3. **Locally Advanced pMMR Rectal Cancer & Operable NSCLC (Bounded Local Sensitivities):** Hypofractionated `5×5 Gy` SCRT + PD-1 achieves large within-trial gains (**OR `2.94–2.97`** in `STELLAR II` & `SPRING-01`) compared with null `50.4 Gy` concurrent LCRT (`NRG-GI002`, **OR `1.11`**); however, endpoint-matched surgical pCR is consistent with **Bliss additivity** ($I_{\mathrm{Bliss}} \approx 0$) at historical `FOWARC` chemo-alone rates (`6.6%`). In operable NSCLC (`Altorki`), `8 Gy × 3` + durvalumab exceeds Bliss independence with $>95\%$ posterior probability for any sub-ablative monotherapy MPR below ~30%.
+:::
+
+**Downloads & Code:**
+[All 18 Figures + CSVs (ZIP)](downloads/rt_ici_manuscript_figures.zip) ·
+[PyMC Script (`analysis.py`)](analysis.py) ·
+[Table 1 CSV](data/table1_primary_abscopal_synthesis.csv) ·
+[Table 2 CSV](data/table2_breast_multiscale_did.csv)
+
+---
+
+## Statistical Framework & Interaction Scale
+
+Testing interaction between two active treatments requires a scale on which **zero interaction ($I = 0$) remains mathematically achievable ($p_{11} \in (0, 1)$) even when both RT and ICI have nonzero main effects**:
+
+1. **Bliss-Hazard Scale ($H = -\log(1 - p)$ — Sufficient-Cause Independence):**
+   $$I_{\mathrm{Bliss}} = \big(H_{11} - H_{10}\big) - \big(H_{01} - H_{00}\big), \qquad p_{11}^{\mathrm{Bliss}} = 1 - \frac{(1 - p_{10})(1 - p_{01})}{1 - p_{00}}$$
+2. **Logit (Odds-Ratio) Scale ($p_{00} > 0$):**
+   $$\theta_{\mathrm{logit}} = \log\!\left(\frac{\mathrm{OR}_{11}}{\mathrm{OR}_{10}\,\mathrm{OR}_{01}}\right)$$
+
+---
+
+## Primary Analysis: Systemic Non-Irradiated Abscopal Response ($J = 5$ Comparative RCTs)
+
+```{python}
+#| echo: false
+import pandas as pd
+from IPython.display import Markdown
+
+df1 = pd.read_csv("data/table1_primary_abscopal_synthesis.csv").head(5)
+tbl1 = pd.DataFrame({
+    "Specification": df1["model"],
+    "J": df1["J"],
+    "Logit OR (95% CrI)": [f"{r.OR_med:.2f} ({r.OR_lo95:.2f}–{r.OR_hi95:.2f})" for r in df1.itertuples()],
+    "Pr(OR > 1)": [f"{r.P_OR_gt1*100:.1f}%" for r in df1.itertuples()],
+    "95% Predictive Int": [f"{r.Pred95_lo:.2f}–{r.Pred95_hi:.2f}" for r in df1.itertuples()],
+    "Bliss-H (95% CrI)": [
+        "—" if pd.isna(r.h_bliss_med) else f"{r.h_bliss_med:+.3f} ({r.h_bliss_lo95:+.3f} to {r.h_bliss_hi95:+.3f})"
+        for r in df1.itertuples()
+    ],
+    "τ": [f"{r.tau_med:.2f}" for r in df1.itertuples()],
+})
+Markdown(tbl1.to_markdown(index=False))
+```
+
+::: {.panel-tabset}
+
+### Forest Plot (Fig 1)
+![](figures/fig01_primary_abscopal_forest.png)
+
+### Prior & Subgroup (Fig 2)
+![](figures/fig02_primary_prior_and_subgroup.png)
+
+### Leave-One-Study-Out (Fig 3)
+![](figures/fig03_primary_loso_sensitivity.png)
+
+### Bliss-Hazard Stress Test (Fig 4)
+![](figures/fig04_primary_bliss_hazard_stress.png)
+
+:::
+
+---
+
+## Secondary Analysis 1: Early ER+/HER2− Breast Cancer (3-RCT DiD)
+
+```{python}
+#| echo: false
+df2 = pd.read_csv("data/table2_breast_multiscale_did.csv")
+tbl2 = pd.DataFrame({
+    "Specification": df2["spec"],
+    "Bliss-H (95% CrI)": [f"{r.I_BlissH_med:+.3f} ({r.I_BlissH_lo95:+.2f} to {r.I_BlissH_hi95:+.2f})" for r in df2.itertuples()],
+    "Excess over Bliss": [f"{r.ExBliss_pp_med:+.1f} pp" for r in df2.itertuples()],
+    "Pr(Bliss > 0)": [f"{r.P_BlissH_gt0*100:.1f}%" for r in df2.itertuples()],
+    "Logit OR (95% CrI)": [f"{r.OR_did_med:.2f} ({r.OR_did_lo95:.2f}–{r.OR_did_hi95:.2f})" for r in df2.itertuples()],
+    "Pr(OR > 1)": [f"{r.P_Logit_gt0*100:.1f}%" for r in df2.itertuples()],
+})
+Markdown(tbl2.to_markdown(index=False))
+```
+
+::: {.panel-tabset}
+
+### Bliss-Hazard Scale (Fig 5)
+![](figures/fig05_breast_did_bliss_hazard.png)
+
+### Logit OR Scale (Fig 6)
+![](figures/fig06_breast_did_logit_or.png)
+
+:::
+
+---
+
+## Secondary Analyses 2 & 3: Local Irradiated-Target Bounded Sensitivities
+
+::: {.panel-tabset}
+
+### Rectal Contrasts (Fig 7)
+![](figures/fig07_rectal_observed_contrasts.png)
+
+### Rectal Bliss Bound (Fig 8)
+![](figures/fig08_rectal_pcr_bliss_bound.png)
+
+### Rectal Logit Bound (Fig 9)
+![](figures/fig09_rectal_pcr_logit_bound.png)
+
+### NSCLC Altorki Bound (Fig 10)
+![](figures/fig10_nsclc_altorki_bliss_bound.png)
+
+:::
+
+---
+
+## Bayesian Workflow & MCMC Convergence Diagnostics
+
+::: {.panel-tabset}
+
+### Prior vs Posterior (Fig 11)
+![](figures/fig11_workflow_prior_vs_posterior_orr.png)
+
+### Arm-Level PPC (Fig 12)
+![](figures/fig12_workflow_arm_ppc_pvals.png)
+
+### Randomized PIT (Fig 13)
+![](figures/fig13_workflow_pit_calibration.png)
+
+### Pareto $\hat{k}$ (Fig 14)
+![](figures/fig14_workflow_psis_loo_paretok.png)
+
+### Trankplot (Fig 15)
+![](figures/fig15_mcmc_trankplot_mu.png)
+
+### Traceplots (Fig 16)
+![](figures/fig16_mcmc_trace_mu_tau.png)
+
+### Energy / E-BFMI (Fig 17)
+![](figures/fig17_mcmc_energy_bfmi.png)
+
+### Convergence Audit (Fig 18)
+![](figures/fig18_mcmc_convergence_audit.png)
+
+:::
