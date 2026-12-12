@@ -1,0 +1,32 @@
+project:
+  type: website
+  output-dir: _site
+  resources:
+    - analysis.py
+    - data/*.csv
+    - downloads/*.zip
+
+website:
+  title: "RT × ICI Interaction Synthesis"
+  navbar:
+    left:
+      - href: index.qmd
+        text: Manuscript & Results
+    right:
+      - icon: github
+        href: https://github.com/ekemmd/rt-ici-interaction
+        aria-label: GitHub Repository
+
+format:
+  html:
+    theme:
+      - cosmo
+      - styles.scss
+    toc: true
+    toc-depth: 3
+    toc-location: left
+    number-sections: true
+    smooth-scroll: true
+    lightbox: true
+    code-copy: true
+    code-fold: true
