@@ -1,13 +1,3 @@
-"""
-================================================================================
-PUBLICATION-READY MULTI-SCALE RT x ICI BAYESIAN META-ANALYSIS SUITE
-================================================================================
-Generates 18 standalone 300-DPI figures in `figures/`, 2 CSV tables in `data/`,
-and a downloadable ZIP bundle in `downloads/rt_ici_manuscript_figures.zip`.
-Works cleanly both on headless GitHub Actions CI and interactively in Colab.
-================================================================================
-"""
-
 from __future__ import annotations
 
 import os
