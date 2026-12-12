@@ -1,5 +1,5 @@
 
-pip install -q "pymc>=5.10" "arviz>=0.17,<1.0" xarray matplotlib pandas scipy
+#pip install -q "pymc>=5.10" "arviz>=0.17,<1.0" xarray matplotlib pandas scipy
 
 
 from __future__ import annotations
