@@ -1,9 +1,9 @@
-cmdstanpy>=1.2.0
-arviz>=0.17,<1.0
-xarray>=2023.1.0
-numpy>=1.24
+nutpie[stan,pymc]>=0.13.0
+arviz>=0.23.0,<1.0
+xarray>=2025.01.2
+numpy>=1.26
 pandas>=2.0
-scipy>=1.10
-matplotlib>=3.7
+scipy>=1.11
+matplotlib>=3.8
 jupyter
 tabulate
