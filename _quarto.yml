@@ -3,16 +3,18 @@ project:
   output-dir: _site
   resources:
     - analysis.py
+    - stan/*.stan
     - data/*.csv
-    - downloads/*.zip
     - data/*.json
     - figures/*.png
+    - downloads/*.zip
+
 website:
-  title: "RT × ICI Interaction Synthesis"
+  title: "RT × ICI Interaction in Stan"
   navbar:
     left:
       - href: index.qmd
-        text: Manuscript & Results
+        text: Bayesian Synthesis & Stan Models
     right:
       - icon: github
         href: https://github.com/ekemmd/rt-ici-interaction
