@@ -1,4 +1,4 @@
-name: Run PyMC Analysis & Deploy Quarto Site
+name: Run Stan Analysis & Deploy Quarto Site
 
 on:
   push:
@@ -31,16 +31,25 @@ jobs:
           cache: "pip"
           cache-dependency-path: requirements.txt
 
-      - name: Install Python & PyMC dependencies
+      - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run full Bayesian analysis & generate 18 figures + CSVs
+      - name: Cache CmdStan binary
+        id: cache-cmdstan
+        uses: actions/cache@v4
+        with:
+          path: ~/.cmdstan
+          key: cmdstan-${{ runner.os }}-v1
+
+      - name: Install CmdStan (first run only; cached afterward)
+        if: steps.cache-cmdstan.outputs.cache-hit != 'true'
+        run: python -c "import cmdstanpy; cmdstanpy.install_cmdstan(cores=4)"
+
+      - name: Run full Stan Bayesian pipeline
         env:
           CI: "true"
-          OMP_NUM_THREADS: "1"
-          OPENBLAS_NUM_THREADS: "1"
         run: python analysis.py
 
       - name: Set up Quarto
