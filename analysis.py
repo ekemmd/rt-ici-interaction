@@ -784,8 +784,8 @@ if __name__ == "__main__":
     ax.text(1.03, 1.02, f"{'Pooled OR (95% CrI)':<21}  {'Pr(>1)':>6}", transform=ax.transAxes, ha="left", va="bottom", fontsize=9.0, fontweight="bold", family="monospace", color="#334155")
     for y_idx, r in enumerate(loso_rows):
         draw_halfeye(ax, loso_draws[r["model"]], y_idx, color="#0284c7", height=0.60, log_scale=True, fill_alpha=0.30)
-        ax.text(1.03, y_idx + 0.10, f"{f'{r[\"OR_med\"]:.2f} ({r[\"OR_lo95\"]:.2f}–{r[\"OR_hi95\"]:.2f})':<21}  {r['P_OR_gt1']*100:5.0f}%",
-                transform=ax.get_yaxis_transform(), ha="left", va="center", fontsize=8.9, family="monospace", color="#0369a1", clip_on=False)
+        or_str = f"{r['OR_med']:.2f} ({r['OR_lo95']:.2f}–{r['OR_hi95']:.2f})"
+ax.text(1.03, y_idx + 0.10, f"{or_str:<21}  {r['P_OR_gt1']*100:5.0f}%",
     ax.set_xscale("log"); ax.set_xlim(0.35, 7.5); ax.set_ylim(-0.5, len(loso_rows) + 0.05)
     ax.set_yticks(range(len(loso_rows))); ax.set_yticklabels([r["model"] for r in loso_rows], fontweight="bold")
     ax.set_xlabel("Pooled Non-Irradiated Odds Ratio After Omitting Study (Log Scale)"); style_axes(ax, "x")
