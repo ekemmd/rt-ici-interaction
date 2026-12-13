@@ -1,6 +1,6 @@
 ---
-title: "Radiotherapy and Immune Checkpoint Inhibitor Combinations: Identification, Multi-Scale Bayesian Synthesis, and Bias Analysis"
-subtitle: "Hypothesis-Generating Analysis Separating Randomized Add-On Effects, Cross-Trial Interactions, and Conditional Bounds"
+title: "Modeling Radiotherapy × Immunotherapy Interaction Uncertainty in Stan & PyMC (nutpie)"
+subtitle: "A Strictly Bayesian Case Study in Propagating Missing-Cell and Cross-Trial Uncertainty — and Why Oncology Needs 2×2 Factorial Trials"
 author: "ekemmd"
 date: last-modified
 format:
@@ -17,245 +17,270 @@ from IPython.display import Markdown
 with open("data/summary_metrics.json") as f:
     M = json.load(f)
 
-df_id   = pd.read_csv("data/identification.csv")
-df1     = pd.read_csv("data/table1_primary_abscopal_synthesis.csv")
-df2     = pd.read_csv("data/table2_breast_multiscale_did.csv")
-df3     = pd.read_csv("data/table3_nsclc_pdl1_theelen.csv")
-df4     = pd.read_csv("data/table4_survival_layer.csv")
-df_ev   = pd.read_csv("data/breast_event_sensitivity_1_of_29.csv")
-df_pp   = pd.read_csv("data/breast_power_prior_sweep.csv")
-df_fp   = pd.read_csv("data/forking_paths_module_shrinkage.csv")
+df1 = pd.read_csv("data/table1_stan_abscopal.csv")
+df2 = pd.read_csv("data/table2_stan_nsclc_pdl1.csv")
+df3 = pd.read_csv("data/table3_stan_factorial_2x2.csv")
+df4 = pd.read_csv("data/table4_stan_altorki.csv")
 
 def clean_md(df_in: pd.DataFrame) -> Markdown:
     d = df_in.copy()
     for col in d.select_dtypes(include="object").columns:
         d[col] = d[col].astype(str).str.replace("|", "—", regex=False)
     return Markdown(d.to_markdown(index=False))
+
+def show_stan(path: str) -> Markdown:
+    with open(path) as sf:
+        code = sf.read().strip()
+    return Markdown(f"```stan\n{code}\n```")
 ```
 
-::: {.callout-note appearance="simple"}
-## Executive Summary (Pre-Specified Hierarchy & Strict Identification Scope)
+::: {.callout-tip appearance="simple"}
+## What This Project Is About
+When clinicians ask *"Do radiotherapy (RT) and immune checkpoint inhibitors (ICI) interact?"*, the honest answer from existing clinical trials is complicated by one structural fact: **no 4-arm $2\times 2$ factorial RCT of RT × ICI exists in oncology**. Every published study omits at least one cell of the $2\times 2$ table—either `RT alone` (`10`), `ICI alone` (`01`), or `neither` (`00`).
 
-**Core Identification Reality:** **No within-trial 4-arm $2\times 2$ factorial RCT of radiotherapy (RT) × immune checkpoint inhibition (ICI) exists in this dataset.** Every inference below is therefore either a **within-trial randomized add-on effect** (`ID-1`, `ID-2`, `ID-5`), a **cross-trial Difference-in-Differences (DiD) interaction** conditional on untestable transportability assumptions (`ID-3`, `ID-4`), or a **conditional sensitivity bound** over unobserved cells (`ID-6`, `ID-7`). Moreover, binary radiological/pathological response is a surrogate endpoint: large curative-intent Phase III survival trials (`KEYNOTE-867`, `SWOG S1914`, `JAVELIN HN100`, `KEYNOTE-412`, `CALLA`) have largely been negative (pooled curative OS HR **`{python} M['surv_cur_os']`**). All conclusions are strictly **hypothesis-generating**, and **"no interaction," "additive," and "antagonistic"** are treated as equally plausible outcomes.
+Rather than giving up *or* pretending missing cells are known constants, **Bayesian modeling in Stan lets us write every structural assumption down as an explicit prior or hyperprior and propagate all of that uncertainty end-to-end into the posterior distribution**. There are **no $p$-values and no binary hypothesis tests** on this page—only full posterior distributions, credible intervals (66% and 95% CrI), predictive distributions, and direct visual comparisons showing **exactly how much uncertainty a single well-designed $2\times 2$ factorial RCT would remove**.
 
-### Primary Analysis (Within-Trial Randomized Add-On Effect — `ID-1`)
-- **Estimand & Model:** RT add-on effect given ICI on non-irradiated metastatic objective response across $J=5$ comparative Phase II RCTs (`PEMBRO-RT`, `MDACC`, `CHEERS`, `McBride`, `Schoenfeld HFRT`; one-stage non-centered Binomial-Normal RE model; weakly informative primary priors $\mu \sim \mathcal{N}(0, 1.5)$, $\tau \sim \mathrm{HalfNormal}(0.75)$). Equals a systemic RT × ICI interaction **only under the untestable assumption that out-of-field RT monotherapy response is zero**.
-- **Primary Result:** Posterior median **OR `{python} M['prim_or']`** (66% CrI `{python} M['prim_cri66']`; 95% CrI `{python} M['prim_cri95']`; $\Pr(\mathrm{OR}>1) =$ `{python} M['prim_p_gt1']`; $\Pr(\mathrm{OR}>1.25\text{ [above ROPE]}) =$ `{python} M['prim_p_gt125']`; $\Pr(\text{in ROPE }0.80\text{–}1.25) =$ `{python} M['prim_p_rope']`; $\Pr(\mathrm{OR}<0.80) =$ `{python} M['prim_p_lt080']`; Savage-Dickey $\mathrm{BF}_{10} =$ `{python} M['prim_bf10']`). On the same data, population-mean standardized ARD is **`{python} M['prim_ard']`** ($\Pr(>5\text{ pp}) =$ `{python} M['prim_p_ard5']`) and population-mean Bliss-Hazard is **`{python} M['prim_bliss']`**.
-- **Heterogeneity, Prior Sensitivity & Model Stacking:** $\tau =$ `{python} M['prim_tau']`, yielding a wide **95% future-trial predictive interval of `{python} M['prim_pred95']`** ($\Pr(\mathrm{OR}_{\mathrm{new}}>1) =$ `{python} M['prim_pred_p']`). Across four prior families (weakly informative, skeptical $\mathcal{N}(0, 0.35)$, enthusiastic $\mathcal{N}(0.5, 0.5)$, and empirical Turner $\tau$), median OR spans **`{python} M['prim_prior_range_or']`** ($\Pr(>1)$ `{python} M['prim_prior_range_pr']`). **Bayesian stacking** across RE/FE/prior models yields **OR `{python} M['stack_or']`** ($\Pr(>1) =$ `{python} M['stack_p_gt1']`, $\Pr(>1.25) =$ `{python} M['stack_p_gt125']`). Omitting `MDACC` reduces pooled OR to `{python} M['loso_mdacc']`, and using derived 12-week MDACC ARR reduces pooled OR to `{python} M['mdacc12_or']`.
-
-### Formal PD-L1 Interaction Test & Hypothesis-Generating Secondary Modules (`ID-2`–`ID-7`)
-- **Formal PD-L1 Effect-Modification Test in NSCLC (`ID-2`, within-trial pooled `PEMBRO-RT` + `MDACC`):** **Null** (Cochran $Q =$ `{python} M['theelen_Q']`, $df=2$, $p =$ `{python} M['theelen_pQ']`, $I^2 =$ `{python} M['theelen_I2']`; ordinal trend $\beta =$ `{python} M['theelen_beta']`; Bayesian shrinkage slope `{python} M['theelen_bayes_b']`; `McBride` PD-L1 interaction $P = 0.76$).
-- **Early ER+/HER2− Breast Cross-Trial $2\times 2$ DiD (`ID-3`, `ID-4`, cross-trial, hypothesis-generating):** Overall ITT DiD is near null (ARD **`{python} M['br_itt_ard']`**). Within the pre-specified **PD-L1-negative stratum** (`Neo-CheckRay` observed `p10 = 1/29`, `p11 = 9/32`; borrowed `7FL+756` `p00 = 20/304`, `p01 = 33/308`), the unshrunk FE (`assumed tau=0`) stratum-specific interaction is **ARD `{python} M['br_fe_ard']`** ($\Pr(>5\text{ pp}) =$ `{python} M['br_fe_p_ard5']`, $\Pr(>10\text{ pp}) =$ `{python} M['br_fe_p_ard10']`), Bliss-Hazard `{python} M['br_fe_bliss']`, Logit ROR `{python} M['br_fe_ror']`. Across **144 specifications**, $\Pr(>0)$ spans `{python} M['spec_min_pr']`–`{python} M['spec_max_pr']` and $\Pr(>\text{MCID})$ spans `{python} M['spec_min_mcid']`–`{python} M['spec_max_mcid']`. **Critical falsification check:** implied cross-trial RT main effect (`p10` vs `p00`) is **OR `{python} M['br_rt_imp_or']`** ($\Pr(\text{RT harmful}) =$ `{python} M['br_rt_imp_pr_harm']`), suggesting potential non-exchangeability.
-- **Rectal (`ID-6`) & NSCLC `Altorki` (`ID-7`):** Within-trial rectal ICI add-on ORs are `{python} M['rect_st2_or']` (`STELLAR II`) and `{python} M['rect_sp1_or']` (`SPRING-01`) vs `{python} M['rect_nrg_or']` (`NRG-GI002`, cross-trial ROR `{python} M['rect_ror_st2_nrg']`), while surgical-pCR interaction vs historical `FOWARC` (`10/152`) is null/sub-additive (`Bliss` `{python} M['rect_fow_bh']`, `ARD` `{python} M['rect_fow_ard']`). `Altorki` MPR (`16/30` vs `2/30`) has no observed `p10` cell and is reported strictly as a conditional curve (3-yr DFS was `63% vs 67%`).
+**Fast Modern Toolchain:** Every model below is written in modern **Stan 2.35** and sampled directly from Python via **Rust `nutpie`** (`nutpie` `{python} M['nutpie_ver']`, via BridgeStan). As an educational cross-check, Model 1 is also implemented in **PyMC** (`{python} M['pymc_ver']`) and sampled with the same Rust `nutpie` engine:
+- **Stan + `nutpie`:** OR **`{python} M['prim_or']` (`{python} M['prim_cri95']`)** in **`{python} M['stan_sec']`** (`{python} M['stan_ess_sec']` min Bulk ESS/sec)
+- **PyMC + `nutpie`:** OR **`{python} M['pymc_or']`** in **`{python} M['pymc_sec']`** (`{python} M['pymc_ess_sec']` min Bulk ESS/sec)
 :::
 
-**Reproducibility Artifacts (`{python} M['total_specs_run']` specifications run; exact seed & environment locked):**
-[Source Code (`analysis.py`)](https://github.com/ekemmd/rt-ici-interaction/blob/main/analysis.py) ·
-[Master Verified Data CSV](data/master_trial_data_with_sources.csv) ·
-[Identification Matrix CSV](data/identification.csv) ·
+**Code, Stan Models & Downloads:**
+[Python + `nutpie` Pipeline (`analysis.py`)](https://github.com/ekemmd/rt-ici-interaction/blob/main/analysis.py) ·
+[Verified Master Data CSV](data/master_trial_data_with_sources.csv) ·
 [Session Info JSON](data/session_info.json) ·
-[All Figures & CSVs (ZIP)](downloads/rt_ici_manuscript_figures.zip)
+[All 12 Figures, 6 `.stan` Files & CSVs (ZIP)](downloads/rt_ici_manuscript_figures.zip)
 
 ---
 
-## Identification Matrix & Fixed Estimand Vocabulary
+## Executive Overview of Posterior Estimates
 
-Every quantitative claim in this report adheres strictly to five distinct estimand definitions:
-1. **Add-on effect:** One treatment axis randomized while the other is fixed (never labeled "interaction" without stating the bridging assumption inline).
-2. **Within-trial interaction:** Both axes randomized inside one trial (**none exists in this dataset**).
-3. **Cross-trial interaction (DiD):** Both axes present across separate trials (`ID-3`, `ID-4`), conditional on cross-trial transportability.
-4. **Stratum-specific interaction:** Interaction estimated *within* a single stratum (e.g., PD-L1−, `ID-3`); does not require a 3-way term.
-5. **Effect modification by PD-L1:** Contrasting the interaction *between* PD-L1− and PD-L1+; requires a formal subgroup-by-treatment contrast (`ID-2`, `ID-5`) and is **never** inferred by comparing PD-L1− against ITT.
+| Clinical Setting & Stan Model | Explicit Uncertainty Propagated | Posterior Estimate (95% CrI) | Tail / Practical Magnitude |
+|---|---|---|---|
+| **1. Systemic Abscopal (`01 → 11`, $J=5$ RCTs)**<br>`01_abscopal_re.stan` | Between-study $\tau \sim \mathrm{HN}(0.75)$ + unobserved out-of-field RT-alone $p_{10} \sim \mathrm{Beta}(1.5, 73.5)$ | Add-on OR **`{python} M['prim_or']`** (`{python} M['prim_cri95']`)<br>Bliss-H **`{python} M['prim_bliss_sys']`**<br>ARD **`{python} M['prim_ard_sys']`** | $\Pr(\mathrm{OR}>1) =$ `{python} M['prim_p_gt1']`; $\Pr(>1.25) =$ `{python} M['prim_p_gt125']`<br>95% Predictive Int: **`{python} M['prim_pred95']`** ($\Pr =$`{python} M['prim_pred_p']`)<br>Prior-family OR range: **`{python} M['prim_prior_range']`** |
+| **2. PD-L1-Stratified NSCLC (`Theelen 2021`)**<br>`02_nsclc_pdl1_ordinal.stan` | Shrinkage hyperprior $\sigma_b \sim \mathrm{HN}(0.5)$ + Dirichlet mixture over `11/arm` unknown PD-L1 | Ordinal PD-L1 slope $\beta =$ **`{python} M['pdl1_slope']`** | $\Pr(\beta < 0) =$ `{python} M['pdl1_p_neg']`<br>$\Pr(\mathrm{OR}_{<1\%} > \mathrm{OR}_{\ge 50\%}) =$ `{python} M['pdl1_p_lt1_gt_ge50']` |
+| **3. Breast $2\times 2$ Cross-Trial (`Neo-CheckRay` vs `7FL`/`756`)**<br>`03_factorial_2x2_trial.stan` | Trial baseline $\sigma_{\mathrm{base}} \sim \mathrm{HN}(1.0)$ + cross-trial transportability $\sigma_{\mathrm{trans}} \sim \mathrm{HN}(0.35)$ | **PD-L1−:** ARD **`{python} M['br_t035_ard']`**, Bliss **`{python} M['br_t035_bliss']`**, ROR **`{python} M['br_t035_ror']`**<br>**ITT:** ARD **`{python} M['br_itt_ard']`** | PD-L1− $\Pr(\mathrm{ARD}>5\text{ pp}) =$ `{python} M['br_t035_p_ard5']`<br>Under wider $\sigma_{\mathrm{trans}}\sim\mathrm{HN}(0.75 / 1.50)$: `{python} M['br_t075_p_ard5']` / `{python} M['br_t150_p_ard5']`<br>Implied RT main effect OR: **`{python} M['br_t035_rt_main']`** |
+| **4. Rectal $2\times 2$ Surg-pCR (`STELLAR II`/`TORCH`/`SPRING`/`FOWARC`)**<br>`03_factorial_2x2_trial.stan` | Historical `FOWARC` (`10/152`) + cross-trial $\sigma_{\mathrm{trans}} \sim \mathrm{HN}(0.35)$ | ARD **`{python} M['rect_ard']`**<br>Bliss-H **`{python} M['rect_bliss']`** | Centered near additive independence on surgical pCR |
+| **5. Operable NSCLC (`Altorki` + `MISSILE`)**<br>`04_altorki_missing_cell.stan` | Directional BED prior $p_{10} = \gamma_{\mathrm{BED}} p_{\mathrm{MISSILE}}$, $\gamma_{\mathrm{BED}} \sim \mathrm{Beta}(2, 4)$ | ARD **`{python} M['alt_mid_ard']`**<br>Bliss-H **`{python} M['alt_mid_bliss']`** | $\Pr(\mathrm{ARD}>5\text{ pp}) =$ `{python} M['alt_mid_p5']` |
+| **6. Benchmark: One Ideal 4-Arm $2\times 2$ RCT ($n=50$/arm)**<br>`03_factorial_2x2_trial.stan` | Zero cross-trial bias needed ($\sigma_{\mathrm{trans}} = 0$) | ARD **`{python} M['sim2x2_ard']`** | 95% CrI width = **`{python} M['sim2x2_width']`** vs **`{python} M['br_t075_width']`** cross-trial |
+
+---
+
+## Scales of Interaction: Why We Report ARD, Bliss-Hazard, and Logit Together
+
+For any $2\times 2$ probability grid $(p_{00}, p_{10}, p_{01}, p_{11})$, three scales quantify deviation from independent action:
+
+1. **Additive Risk Difference (ARD):** $I_{\mathrm{ARD}} = (p_{11} - p_{10}) - (p_{01} - p_{00})$. Under sufficient-cause theory (Rothman; VanderWeele & Knol), positive $I_{\mathrm{ARD}}$ corresponds to mechanistic synergism under monotonicity, and directly measures excess patients cured per 100 treated.
+2. **Bliss-Hazard ($H = -\log(1 - p)$):** $I_{\mathrm{Bliss}} = (H_{11} - H_{10}) - (H_{01} - H_{00}) \iff p_{11}^{\mathrm{Bliss}} = 1 - \frac{(1-p_{10})(1-p_{01})}{1-p_{00}}$. Always stays inside $(0, 1)$, never blows up at $p_{00} = 0$, and represents probabilistic independence of two cytotoxic/immune killing mechanisms ($p_{11}^{\mathrm{ARD}} \ge p_{11}^{\mathrm{Bliss}}$ for beneficial treatments).
+3. **Logit (Ratio of Odds Ratios):** $\theta_{\mathrm{logit}} = \log[\mathrm{OR}_{11}/(\mathrm{OR}_{10}\,\mathrm{OR}_{01})]$. Standard regression scale, invariant to additive log-odds baseline shifts, though singular as $p_{00} \to 0$.
+
+Because all three are deterministic transformations of the **exact same posterior draws** inside Stan's `generated quantities` block, they form one unified posterior summary—never independent confirmations.
+
+---
+
+## Model 1: Systemic Non-Irradiated Abscopal Response (`01_abscopal_re.stan`)
+
+Five comparative Phase II RCTs (`PEMBRO-RT`, `MDACC`, `CHEERS` [analyzed `11/51` vs `12/45`], `McBride`, and `Schoenfeld HFRT`) randomized metastatic patients to focal RT + ICI vs. ICI alone (`01 → 11`). Because `00` and `10` are unobserved, **Stan propagates an explicit prior on the unobserved out-of-field RT monotherapy rate**, $p_{10,\mathrm{mono}} \sim \mathrm{Beta}(1.5, 73.5)$ (mean `2.0%`, 95% prior `0.1%–6.2%`), directly into the systemic Bliss-Hazard ($I_{\mathrm{Bliss}}^{\mathrm{sys}}$) and ARD ($I_{\mathrm{ARD}}^{\mathrm{sys}}$) interaction posteriors.
+
+### Priors & Hyperpriors in Model 1
+- **Trial baselines:** $\alpha_j \sim \mathcal{N}(0, 1.5)$ (near-uniform on the probability scale).
+- **Population add-on log-OR:** $\mu \sim \mathcal{N}(0, 1.5)$ (primary weakly informative), compared against **Skeptical** $\mathcal{N}(0, 0.35)$, **Enthusiastic** $\mathcal{N}(0.5, 0.5)$, and **Empirical Turner/Rhodes** $\tau \sim \mathrm{LogNormal}(-1.25, 0.70)$.
+- **Between-study heterogeneity:** $\tau \sim \mathrm{HalfNormal}(0.75)$ with non-centered study deviations $\delta_j = \mu + \tau z_j$, $z_j \sim \mathcal{N}(0, 1)$.
 
 ```{python}
 #| echo: false
-clean_md(df_id[["row_id", "module", "endpoint", "cell_status", "identified_estimand", "assumption_testable"]])
-```
-
----
-
-## Exchangeability Register
-
-Sampling uncertainty, between-study heterogeneity ($\tau$), and bias/identification failure are distinct threats. The register below lists every structural assumption required for cross-trial or missing-cell inference.
-
-| ID | Module | Formal Assumption | Scale Asserted | Testable? | Testable Implication & Observed Status | Direction of Bias If Violated |
-|---|---|---|---|---|---|---|
-| **E1** | Breast DiD (`ID-3`, `ID-4`) | ICI-alone contrast ($p_{01}$ vs $p_{00}$) in `7FL`/`756` equals the counterfactual ICI-alone contrast in `Neo-CheckRay` | Must be stated per scale (cannot hold simultaneously on ARD and Logit when baselines differ) | **No** (no ICI-alone arm in Neo-CheckRay) | Implied RT main effect ($p_{10}$ vs $p_{00}$) should be $\ge 1$; **observed OR = `{python} M['br_rt_imp_or']` (points negative)** | Overstates interaction if `Neo-CheckRay` cohort had higher ICI sensitivity or lower control pCR |
-| **E2** | Breast PD-L1− (`ID-3`) | Construct equivalence of "PD-L1 negative" across VENTANA `SP263 IC<1%` (`Neo-CheckRay`), `SP142 IC<1%` (`7FL`), and `22C3 CPS<1` (`756`) | Measurement / population definition | Partially (baseline pCR comparability) | `Neo-CheckRay` `p10 = 3.4%` resembles `756 CPS<1` (`2.6%`) far more than `7FL SP142−` (`10.7%`) | Biases cross-trial DiD upward if `SP263 IC<1%` captures tumors with higher true ICI responsiveness than `SP142−`/`CPS<1` |
-| **E3** | Breast DiD (`ID-3`, `ID-4`) | Backbone & population comparability (paclitaxel→ddEC vs AC/EC; MammaPrint High-Risk luminal-B; grade/nodal mix; open-label Ph II vs double-blind Ph III) | All scales | **No** | Cannot be isolated from RT | Unpredictable; selection into single-region Phase II may inflate experimental contrast |
-| **E4** | Breast DiD (`ID-3`, `ID-4`) | No trial-identity confounding (single RT trial: `Neo-CheckRay`) | All scales | **No** | **No $\tau$ parameter can fix E4** | Any trial-specific effect (pathology review, supportive care, chance low `1/29` control) is absorbed into $\theta$ |
-| **E5** | Primary Abscopal (`ID-1`) | Out-of-field monotherapy RT response = 0 ($p_{10} = p_{00}$) | All scales (bridges add-on → interaction) | **No** | None within dataset (stress-tested at `2%` and `5%`) | If $p_{10} > p_{00}$, observed add-on effect overstates true interaction |
-| **E6** | Rectal (`ID-6`) | Historical `FOWARC` mFOLFOX6-alone (`10/152`, `6.6%`) & cross-trial exchangeability between `STELLAR II` and `TORCH-iTNT` | ARD, Bliss, Logit | **No** | `TORCH-iTNT` uses completer/resected denominators (`148/192` enrolled); eras/chemo cycles differ | If true $p_{00} < 6.6\%$, synergy is overstated; if true $p_{00} > 10\%$, synergy is understated |
-
----
-
-## Scales, Sufficient-Cause Conditions, and Model Averaging
-
-For every interaction, we report **ARD**, **Bliss-Hazard ($H = -\log(1-p)$)**, and **Logit (ROR)** as **one correlated family on the same data**—never as independent confirmations.
-
-- **Ordering ($\mathrm{ARD} \supset \mathrm{Bliss}$):** For two beneficial treatments, $p_{11}^{\mathrm{ARD}} - p_{11}^{\mathrm{Bliss}} = \frac{(p_{10}-p_{00})(p_{01}-p_{00})}{1-p_{00}} \ge 0$. Thus Bliss independence is strictly more lenient than ARD; a sub-additive combination can still show $I_{\mathrm{Bliss}} > 0$.
-- **Mechanistic Synergism Conditions:** Under Rothman / VanderWeele & Knol sufficient-cause theory, mechanistic synergism corresponds to positive **ARD** interaction ($p_{11} - p_{10} - p_{01} + p_{00} > 0$) **only under monotonicity (no preventive effects for either treatment in any patient)**. Superadditivity on ARD is therefore necessary, not sufficient, for mechanistic synergism.
-- **Non-Collapsibility in Breast Comparators (§0.2):** `CheckMate 7FL` (`10.7% → 14.2%`, ARD `+3.5 pp`, OR `1.39`) and `KEYNOTE-756` (`2.6% → 7.2%`, ARD `+4.6 pp`, OR `2.90`) exhibit consistent absolute ICI effects; their twofold OR gap reflects **non-collapsibility of odds ratios across differing baseline risks** (`+4.0 pp` from `10.7%` yields OR `1.44`, vs. OR `2.65` from `2.6%`), not effect modification. Consequently, ARD and Bliss interaction estimates are stable across comparators ($\Pr(\mathrm{ARD}>0) =$ `{python} M['br_7fl_ard_p']` vs `{python} M['br_756_ard_p']`), whereas Logit ROR swings (`{python} M['br_7fl_ror']` vs `{python} M['br_756_ror']`).
-
----
-
-## Primary Analysis: Metastatic Abscopal RT Add-On Effect (`ID-1`)
-
-Five comparative Phase II RCTs (`PEMBRO-RT`, `MDACC`, `CHEERS` [corrected analyzed $N=96$: `11/51` vs `12/45`; 82% unirradiated iRECIST], `McBride`, `Schoenfeld HFRT`) randomized RT + ICI vs. ICI alone (`ID-1`). Below is the complete pre-specified sensitivity table across 4 prior families, a prior-only run, Fixed-Effect, derived 12-week MDACC ARR, $J=7$ (+ non-comparative `TONIC` and `Pakkala`), precision-regressed Egger selection sensitivity, and hierarchical-shrinkage subgroup meta-regression.
-
-```{python}
-#| echo: false
-d1m = df1.iloc[:11]
 t1 = pd.DataFrame({
-    "Specification": d1m["spec"],
-    "OR (95% CrI)": [f"{r.OR_med:.2f} ({r.OR_lo95:.2f}–{r.OR_hi95:.2f})" for r in d1m.itertuples()],
-    "Pr(>1)": [f"{r.P_OR_gt1*100:.1f}%" for r in d1m.itertuples()],
-    "Pr(>1.25)": [f"{r.P_OR_gt125*100:.1f}%" for r in d1m.itertuples()],
-    "Pr(ROPE)": [f"{r.P_ROPE*100:.1f}%" for r in d1m.itertuples()],
-    "ARD (pp)": ["—" if pd.isna(r.ARD_med) else f"{r.ARD_med:+.1f} ({r.ARD_lo95:+.1f},{r.ARD_hi95:+.1f})" for r in d1m.itertuples()],
-    "BF10": ["—" if pd.isna(r.BF10_null) else f"{r.BF10_null:.2f}" for r in d1m.itertuples()],
-    "τ (95% CrI)": [f"{r.tau_med:.2f} ({r.tau_lo95:.2f}–{r.tau_hi95:.2f})" if r.tau_med > 0 else "0.00" for r in d1m.itertuples()],
+    "Model / Prior Specification": df1.head(8)["spec"],
+    "OR (95% CrI)": [f"{r.OR_med:.2f} ({r.OR_lo95:.2f}–{r.OR_hi95:.2f})" for r in df1.head(8).itertuples()],
+    "Pr(>1)": [f"{r.P_OR_gt1*100:.1f}%" for r in df1.head(8).itertuples()],
+    "Pr(>1.25)": [f"{r.P_OR_gt125*100:.1f}%" for r in df1.head(8).itertuples()],
+    "Bliss-H (95% CrI)": [f"{r.Bliss_sys_med:+.3f} ({r.Bliss_lo95:+.3f},{r.Bliss_hi95:+.3f})" for r in df1.head(8).itertuples()],
+    "95% Pred Int": [f"{r.Pred_lo95:.2f}–{r.Pred_hi95:.2f}" for r in df1.head(8).itertuples()],
+    "τ (95% CrI)": [f"{r.tau_med:.2f} ({r.tau_lo95:.2f}–{r.tau_hi95:.2f})" if r.tau_med > 0 else "0.00" for r in df1.head(8).itertuples()],
 })
 clean_md(t1)
 ```
 
-- **Bayesian Model Stacking (Arm-Level PSIS-LOO):** Stacking weights across `RE_Primary`, `FE_Null`, `RE_Skeptical`, and `RE_Turner` are `{python} M['stack_weights']`, yielding a single stacked posterior of **OR `{python} M['stack_or']`** ($\Pr(>1) =$ `{python} M['stack_p_gt1']`, $\Pr(>1.25) =$ `{python} M['stack_p_gt125']`).
-- **Small-Study & Endpoint Sensitivity:** Precision-regressed Egger adjustment shifts the intercept OR to **`{python} M['egger_or']`** ($\Pr(>1) =$ `{python} M['egger_p']`), and substituting derived 12-week MDACC ARR (`7/36` vs `12/36`) shifts pooled OR to **`{python} M['mdacc12_or']`** ($\Pr(>1) =$ `{python} M['mdacc12_p']`).
-- **Post-Hoc Subgroup Shrinkage:** Even with a hierarchical shrinkage prior on the subgroup contrast, separating ICI-naive NSCLC (`{python} M['sub_nsclc']`) from other/refractory trials (`{python} M['sub_other']`; $\Pr(\beta>0) =$ `{python} M['sub_beta_p']`) remains post hoc and fully confounded with tumor type and refractoriness.
+**Bayesian Model Stacking (Arm-Level PSIS-LOO):** Stacking weights across `RE_WeaklyInf`, `FE_Null`, `RE_Skeptical`, and `RE_Turner` are `{python} M['stack_weights']`, producing a model-averaged posterior of **OR `{python} M['stack_or']`**.
 
 ::: {.panel-tabset}
 
-### Forest & Stacked BMA (Fig 1)
-![](figures/fig01_primary_abscopal_forest.png)
+### Forest & PyMC Check (Fig 1)
+![](figures/fig01_stan_abscopal_forest.png)
 
 ### Prior Sensitivity (Fig 2)
-![](figures/fig02_prior_sensitivity_abscopal.png)
+![](figures/fig02_stan_prior_sensitivity.png)
 
-### Heterogeneity τ Prior vs Post (Fig 3)
-![](figures/fig03_tau_prior_vs_posterior.png)
+### Heterogeneity τ (Fig 3)
+![](figures/fig03_stan_tau_prior_vs_post.png)
 
-### LOSO & Selection Sens (Fig 4)
-![](figures/fig04_loso_and_selection_sensitivity.png)
+### Stan Code (`01_abscopal_re.stan`)
+```{python}
+#| echo: false
+show_stan("stan/01_abscopal_re.stan")
+```
 
 :::
 
----
-
-## Formal PD-L1-Stratified NSCLC Interaction Test (`ID-2`)
-
-Separating Question (a) *whether an RT × ICI interaction exists* from Question (b) *whether benefit is concentrated in PD-L1-negative disease* requires examining the only formal PD-L1-stratified randomized tests available: **Theelen et al. (*Lancet Respir Med* 2021;9:467–475, Table 2; pooled `PEMBRO-RT` + `MDACC`)** and **`McBride` (*JCO* 2021, p. 34)**.
-
-```{python}
-#| echo: false
-t3 = pd.DataFrame({
-    "PD-L1 Stratum": df3["stratum"],
-    "Pembro Alone": df3["pembro_alone"],
-    "Pembro + RT": df3["pembro_plus_rt"],
-    "Wald OR (95% CI)": [f"{r.wald_OR:.2f} ({r.wald_lo95:.2f}–{r.wald_hi95:.2f})" for r in df3.itertuples()],
-    "Bayes ARD (pp)": [f"{r.bayes_ARD_pp:+.1f}" for r in df3.itertuples()],
-    "Pr(OR > 1.25)": [f"{r.P_OR_gt125*100:.1f}%" for r in df3.itertuples()],
-})
-clean_md(t3)
-```
-
-![](figures/fig05_theelen_nsclc_pdl1_interaction.png)
-
-- **Formal Heterogeneity & Trend Tests — Null:** Across the three known PD-L1 strata, **Cochran $Q =$ `{python} M['theelen_Q']` ($df = 2$, $p =$ `{python} M['theelen_pQ']`, $I^2 =$ `{python} M['theelen_I2']`)**, and the weighted ordinal trend is **$\beta =$ `{python} M['theelen_beta']`** (Bayesian hierarchical shrinkage slope `{python} M['theelen_bayes_b']`). The original `PEMBRO-RT` PD-L1-negative signal (`22% vs 4%`) did **not** persist on pooling; the authors concluded *"Analysis of ARR by PD-L1 subgroup showed no differences between treatment groups."* Likewise, `McBride` found no treatment × PD-L1 interaction ($P = 0.76$, Agilent 28-8). Furthermore, in `Theelen` Fig 3B, OS HRs improved with *higher* PD-L1 (`<1%`: `0.69`; `1–49%`: `0.50`; `≥50%`: `0.44`).
-- **Explicit Missingness Sensitivity (`11` Unknown per Arm):** PD-L1 was post hoc in `PEMBRO-RT` and unmandated in `MDACC` (`11/76` and `11/72` unknown in Table 2). Assigning all `11/arm` unknown cases (`1/11` vs `4/11`) to `<1%` gives trend $p =$ `{python} M['theelen_miss_neg_p']`; assigning all to `≥50%` gives trend $p =$ `{python} M['theelen_miss_pos_p']`.
+**What Model 1 tells us:** Posterior mass leans toward a modest positive add-on effect (**OR `{python} M['prim_or']`**, 66% CrI `{python} M['prim_cri66']`, 95% CrI `{python} M['prim_cri95']`; $\Pr(>1) =$ `{python} M['prim_p_gt1']`, $\Pr(>1.25) =$ `{python} M['prim_p_gt125']`, $\Pr(\text{ROPE}) =$ `{python} M['prim_p_rope']`), with systemic Bliss-Hazard **`{python} M['prim_bliss_sys']`** ($\Pr > 0 =$ `{python} M['prim_p_bliss']`) after propagating the `Beta(1.5, 73.5)` RT-alone prior. Because $J=5$, $\tau$ (`{python} M['prim_tau']`) remains visibly shaped by its prior (Figure 3), and the 95% predictive interval (`{python} M['prim_pred95']`) shows wide trial-to-trial variability.
 
 ---
 
-## Breast Cancer Cross-Trial $2\times 2$ Interaction (`ID-3`, `ID-4`, `ID-5`)
+## Model 2: Hierarchical PD-L1-Stratified NSCLC (`02_nsclc_pdl1_ordinal.stan`)
 
-In `Neo-CheckRay` (*De Caluwé et al., Nat Med 2026*), **all three arms received concomitant `24 Gy / 3 fx` iSBRT** to the primary breast tumor during NACT (`No_ICI` $n=48$, `Single_ICI` +durvalumab $n=51$, `Double_ICI` +durvalumab+oleclumab $n=48$; PD-L1 was a **pre-specified stratification factor**, `SP263 IC <1%` vs `≥1%`). Cell `p10` is therefore **observed randomized**, forming a cross-trial $2\times 2$ interaction (`ID-3`, `ID-4`) when `p00` and `p01` are borrowed from `CheckMate 7FL` and `KEYNOTE-756`.
-
-### First-Class Falsification & Internal-Validity Checks
-1. **Implied Cross-Trial RT Main Effect (`p10 = 1/29` vs `p00 = 20/304`) — Suggestive Warning:** Comparing `Neo-CheckRay No_ICI` (`3.4%`) to pooled `7FL+756` control (`6.6%`) yields an implied RT main effect of **OR `{python} M['br_rt_imp_or']`** ($\Pr(\text{RT harmful}) =$ **`{python} M['br_rt_imp_pr_harm']`**; ARD **`{python} M['br_rt_imp_ard']`**). Local `24 Gy` should not reduce pCR; while the interval is wide (so suggestive rather than disqualifying), this directly testable implication of cross-trial exchangeability (`E1–E4`) points in the wrong direction.
-2. **Within-Trial `Neo-CheckRay` PD-L1 Pattern (`ID-5`, Confounding-Free):** Under `No_ICI`, PD-L1− pCR (`1/29`, `3.4%`) was sharply lower than PD-L1+ (`7/19`, `36.8%`; Fisher exact $p =$ **`{python} M['br_fish_noici']`**). Under `Single_ICI`, the gap closed (`9/32` [`28.1%`] vs `6/19` [`31.6%`]; Fisher $p =$ **`{python} M['br_fish_sici']`**). This corroboration is internally randomized, though limited by $n=19/\text{cell}$ and a possible ceiling in PD-L1+.
-3. **Mechanism-Discriminating Null (Oleclumab / CD73):** In PD-L1− disease, `Double_ICI` (`9/30`, `30.0%`) matched `Single_ICI` (`9/32`, `28.1%`; difference **`{python} M['br_olec_diff']`**), providing evidence against the anti-CD73/adenosine pathway specifically rather than justifying pooling Arms 2+3 by default.
-
-### Multi-Scale Cross-Trial Results, Signed-Bias, `1/29` Sensitivity, & 144-Spec Curve
-
-*Note on $\tau$ discipline:* With only one RT trial, cross-trial transportability $\tau$ is **unidentifiable** and is explicitly labeled as an **assumed** sensitivity parameter below (not estimated from data).
+In the pooled `PEMBRO-RT` + `MDACC` dataset (*Theelen et al., Lancet Respir Med 2021*, Table 2), `11` patients per arm have **unknown PD-L1 status** (`1/11` vs `4/11`). Instead of discarding them or running a frequentist heterogeneity test, Stan models all three known PD-L1 strata (`<1%`, `1–49%`, `≥50%`) with a **hierarchical ordinal shrinkage prior** ($\beta_{\mathrm{PDL1}} = \sigma_b z_b$, $\sigma_b \sim \mathrm{HalfNormal}(0.50)$; non-linear stratum deviation $\tau_s \sim \mathrm{HalfNormal}(0.35)$) and **marginalizes the `11/arm` unknown patients via a Dirichlet mixture** (`w_unk ~ dirichlet([6.5, 3.3, 2.8])`) across the three strata.
 
 ```{python}
 #| echo: false
 t2 = pd.DataFrame({
-    "Specification (ID-3 / ID-4)": df2["spec"],
-    "ARD (95% CrI, pp)": [f"{r.ARD_med:+.1f} ({r.ARD_lo95:+.1f} to {r.ARD_hi95:+.1f})" for r in df2.itertuples()],
-    "Pr(ARD>5pp)": [f"{r.Pr_ARD_gt5pp*100:.1f}%" for r in df2.itertuples()],
-    "Pr(ARD>10pp)": [f"{r.Pr_ARD_gt10pp*100:.1f}%" for r in df2.itertuples()],
-    "Bliss-H (95% CrI)": [f"{r.Bliss_med:+.3f} ({r.Bliss_lo95:+.2f},{r.Bliss_hi95:+.2f})" for r in df2.itertuples()],
-    "Logit ROR (95% CrI)": [f"{r.ROR_med:.2f} ({r.ROR_lo95:.2f}–{r.ROR_hi95:.2f})" for r in df2.itertuples()],
-    "Pr(ROR>1.25)": [f"{r.Pr_ROR_gt125*100:.1f}%" for r in df2.itertuples()],
+    "PD-L1 Stratum": df2["stratum"],
+    "Pembro Alone": df2["pembro"],
+    "Pembro + RT": df2["pembro_rt"],
+    "Posterior OR (95% CrI)": [f"{r.OR_med:.2f} ({r.OR_lo95:.2f}–{r.OR_hi95:.2f})" for r in df2.itertuples()],
+    "Pr(OR > 1)": [f"{r.P_OR_gt1*100:.1f}%" for r in df2.itertuples()],
+    "Pr(OR > 1.25)": [f"{r.P_OR_gt125*100:.1f}%" for r in df2.itertuples()],
 })
 clean_md(t2)
 ```
 
-- **Why Variance-Only Sensitivity Fails & Signed-Bias Tipping Points:** Adding zero-mean confounding noise barely shifts sign probabilities because the unshrunk log-ROR posterior is already wide (`{python} M['br_sat_str']`). Under Greenland signed-bias offsets favoring `Neo-CheckRay`, $\Pr(\mathrm{ROR}>1)$ falls smoothly (**`{python} M['br_signed_str']`**). In clinical units, if the true `Neo-CheckRay` PD-L1− `No_ICI` pCR rate $p_{10}$ were **`{python} M['br_tip_p10_5pp']`** instead of `3.4%`, $\Pr(\mathrm{ARD}>5\text{ pp})$ drops to `50%` (and $\Pr(\mathrm{ARD}>0)$ drops to `50%` at $p_{10} =$ **`{python} M['br_tip_p10_50']`**).
-- **`1/29` Event Sensitivity (`k10 = 0..4` out of 29):**
+::: {.panel-tabset}
+
+### PD-L1 Stratum Posteriors (Fig 4)
+![](figures/fig04_stan_nsclc_pdl1.png)
+
+### Stan Code (`02_nsclc_pdl1_ordinal.stan`)
+```{python}
+#| echo: false
+show_stan("stan/02_nsclc_pdl1_ordinal.stan")
+```
+
+:::
+
+**What Model 2 tells us:** All three PD-L1 strata show overlapping positive posterior ORs, and the ordinal PD-L1 slope is centered near zero (**$\beta_{\mathrm{PDL1}} =$ `{python} M['pdl1_slope']`**, $\Pr(\beta < 0) =$ `{python} M['pdl1_p_neg']`, $\Pr(\mathrm{OR}_{<1\%} > \mathrm{OR}_{\ge 50\%}) =$ `{python} M['pdl1_p_lt1_gt_ge50']`). The pooled NSCLC data do not isolate RT potentiation specifically to PD-L1-negative tumors.
+
+---
+
+## Model 3: Unified $2\times 2$ Factorial Model With Transportability Hyperpriors (`03_factorial_2x2_trial.stan`)
+
+This single Stan model is the educational centerpiece of the project. It maps observed arms from multiple trials onto the $2\times 2$ grid $(x_{\mathrm{RT}}, x_{\mathrm{ICI}}) \in \{0,1\}^2$:
+$$\eta_i = \alpha_{t(i)} + \beta_{\mathrm{RT}}\,x_{\mathrm{RT},i} + \beta_{\mathrm{ICI}}\,x_{\mathrm{ICI},i} + \theta_{\mathrm{logit}}\,x_{\mathrm{RT},i} x_{\mathrm{ICI},i} + \mathbb{I}(\text{ext ICI}_i)\,\delta_{\mathrm{trans}, t(i)}$$
+
+### Priors & Hyperpriors Propagating Real-World Cross-Trial Uncertainty
+- **Trial-baseline hyperprior:** $\alpha_t = \alpha_{\mathrm{pop}} + \sigma_{\mathrm{base}} z_{\mathrm{base}, t}$ with $\sigma_{\mathrm{base}} \sim \mathrm{HalfNormal}(1.0)$ — absorbs baseline pCR differences across `CheckMate 7FL` (`10.7%`), `KEYNOTE-756` (`2.6%`), and `Neo-CheckRay` (`3.4%`).
+- **Cross-trial transportability hyperprior:** $\delta_{\mathrm{trans}, t} = \mu_{\mathrm{bias}} + \sigma_{\mathrm{trans}} z_{\mathrm{trans}, t}$ with $\sigma_{\mathrm{trans}} \sim \mathrm{HalfNormal}(\text{tau\_trans\_scale})$ — explicitly propagates assay (`SP263` vs `SP142` vs `22C3`), chemo backbone, and protocol non-equivalence into **all three interaction scales simultaneously** (`I_ARD_pp`, `I_Bliss_H`, `ROR_logit`).
+- **Power-prior weight $W$ (`ext_weight`):** Optionally down-weights external trial arms ($W = 0.25$ vs $W = 1.0$).
+
+In `Neo-CheckRay` (*De Caluwé et al., Nat Med 2026*), **all three arms receive concomitant `24 Gy / 3 fx` iSBRT** (`No_ICI` = observed `p10 = 1/29` PD-L1−, `8/48` ITT; `Single_ICI` = `p11 = 9/32` PD-L1−, `15/51` ITT), while `CheckMate 7FL` and `KEYNOTE-756` supply `p00` and `p01`. The exact same Stan binary also fits **Rectal surgical pCR** (`STELLAR II` + `SPRING-01` + `TORCH-iTNT` + historical `FOWARC 10/152`) and a **Simulated Ideal 4-Arm $2\times 2$ RCT ($n=50$/arm)**.
 
 ```{python}
 #| echo: false
-clean_md(df_ev)
+t3 = pd.DataFrame({
+    "2×2 Specification (03_factorial_2x2_trial.stan)": df3["spec"],
+    "ARD Int (95% CrI, pp)": [f"{r.ARD_med:+.1f} ({r.ARD_lo95:+.1f} to {r.ARD_hi95:+.1f})" for r in df3.itertuples()],
+    "Pr(ARD>5pp)": [f"{r.P_ARD_gt5pp*100:.1f}%" for r in df3.itertuples()],
+    "Bliss-H (95% CrI)": [f"{r.Bliss_med:+.3f} ({r.Bliss_lo95:+.2f},{r.Bliss_hi95:+.2f})" for r in df3.itertuples()],
+    "Logit ROR (95% CrI)": [f"{r.ROR_med:.2f} ({r.ROR_lo95:.2f}–{r.ROR_hi95:.2f})" for r in df3.itertuples()],
+    "Implied RT OR": [f"{r.OR_rt_main_med:.2f} ({r.OR_rt_lo95:.2f}–{r.OR_rt_hi95:.2f})" for r in df3.itertuples()],
+})
+clean_md(t3)
 ```
 
 ::: {.panel-tabset}
 
-### ARD & RT Falsification (Fig 6)
-![](figures/fig06_breast_ard_and_falsification.png)
+### Breast Transportability Sweep (Fig 5)
+![](figures/fig05_stan_breast_2x2_transportability.png)
 
-### Signed-Bias Curve (Fig 7)
-![](figures/fig07_breast_signed_bias_delta.png)
+### Joint Main Effects & Interaction (Fig 6)
+![](figures/fig06_stan_breast_joint_decomposition.png)
 
-### p10 Tipping Curve (Fig 8)
-![](figures/fig08_breast_p10_tipping_curve.png)
+### Stan Code (`03_factorial_2x2_trial.stan`)
+```{python}
+#| echo: false
+show_stan("stan/03_factorial_2x2_trial.stan")
+```
 
-### 144-Spec Curve (Fig 9)
-![](figures/fig09_breast_144_specification_curve.png)
+:::
 
-### Power-Prior Sweep (Fig 10)
-![](figures/fig10_power_prior_borrowing_sweep.png)
+**What Model 3 teaches us:**
+1. **Breast ITT** is centered near zero (`ARD` **`{python} M['br_itt_ard']`**).
+2. **Breast PD-L1−** shows a substantial positive interaction under exact transportability (`{python} M['br_t001_ard']`) and primary transportability (`σ_trans ~ HN 0.35`: **`{python} M['br_t035_ard']`**, $\Pr(>5\text{ pp}) =$ `{python} M['br_t035_p_ard5']`, Bliss-H `{python} M['br_t035_bliss']`, ROR `{python} M['br_t035_ror']`). Propagating wider transportability uncertainty (`HN 0.75` → `{python} M['br_t075_p_ard5']`; `HN 1.50` → `{python} M['br_t150_p_ard5']`) or a signed bias of `−0.70` (`{python} M['br_bias7_ard']`) visibly widens the posterior, while the jointly estimated **implied RT main effect** (**OR `{python} M['br_t035_rt_main']`**, Figure 6) highlights why cross-trial borrowing cannot substitute for a randomized RT-alone control arm.
+3. **Rectal surgical pCR** (`STELLAR II` + `SPRING-01` + `TORCH-iTNT` + `FOWARC`) sits near additive independence (**ARD `{python} M['rect_ard']`**, Bliss-H **`{python} M['rect_bliss']`**).
+
+---
+
+## Model 4: Propagating a Missing Cell in Operable NSCLC (`04_altorki_missing_cell.stan`)
+
+In `Altorki` (`NCT02904954`), `Durvalumab + 8 Gy × 3` raised MPR from `2/30` to `16/30`, but there was **no `8 Gy × 3`-alone arm** (`p10`). Rather than picking an arbitrary point estimate for `p10`, Stan jointly models `Altorki` alongside `MISSILE-NSCLC` (`22/35` MPR at ablative `54–60 Gy`, 10 weeks) using a **directional radiobiological scaling prior**:
+$$p_{10} = \gamma_{\mathrm{BED}} \cdot p_{\mathrm{MISSILE}}, \qquad \gamma_{\mathrm{BED}} \sim \mathrm{Beta}(a_\gamma, b_\gamma)$$
+tested across low-BED (`Beta(1.5, 6)`, mean 20% of MISSILE), BED-ratio (`Beta(2, 4)`, mean 33%), and skeptical (`Beta(3, 3)`, mean 50%) priors.
+
+```{python}
+#| echo: false
+t4 = pd.DataFrame({
+    "Directional Radiobiological Prior": df4["prior_spec"],
+    "Implied p10 (med)": [f"{r.implied_p10_med:.1f}%" for r in df4.itertuples()],
+    "ARD Int (95% CrI, pp)": [f"{r.ARD_med:+.1f} ({r.ARD_lo95:+.1f} to {r.ARD_hi95:+.1f})" for r in df4.itertuples()],
+    "Pr(ARD > 5pp)": [f"{r.P_ARD_gt5pp*100:.1f}%" for r in df4.itertuples()],
+    "Bliss-H (95% CrI)": [f"{r.Bliss_med:+.3f} ({r.Bliss_lo95:+.2f},{r.Bliss_hi95:+.2f})" for r in df4.itertuples()],
+})
+clean_md(t4)
+```
+
+::: {.panel-tabset}
+
+### Altorki Directional Priors (Fig 7)
+![](figures/fig07_stan_altorki_directional_prior.png)
+
+### Stan Code (`04_altorki_missing_cell.stan`)
+```{python}
+#| echo: false
+show_stan("stan/04_altorki_missing_cell.stan")
+```
 
 :::
 
 ---
 
-## Rectal (`ID-6`), Operable NSCLC (`ID-7`), Forking-Paths Shrinkage, & Survival Layer
+## The Core Case for 4-Arm $2\times 2$ Factorial RCTs & Survival Endpoints
 
-- **pMMR Rectal Cancer (`ID-6`):** Within-trial surgical pCR add-on ORs are **`{python} M['rect_st2_or']`** (`STELLAR II`), **`{python} M['rect_sp1_or']`** (`SPRING-01`), **`{python} M['rect_tor_or']`** (`TORCH-iTNT`, completer/resected subset of 192 enrolled), and **`{python} M['rect_nrg_or']`** (`NRG-GI002`, 50.4 Gy LCRT). Cross-trial ROR (`STELLAR II / NRG-GI002`) is **`{python} M['rect_ror_st2_nrg']`** (confounded by PD-1 agent, consolidation vs concurrent timing, chemo backbone, and era). Borrowing verified `FOWARC` mFOLFOX6-alone (`10/152`, `6.6%`) across power-prior weights $W \in [0, 1]$ (Figure 10) yields null/sub-additive surgical-pCR interaction (`Bliss` `{python} M['rect_fow_bh']`, `ARD` `{python} M['rect_fow_ard']`).
-- **Operable NSCLC `Altorki` (`ID-7`):** Cell `p10` (`8 Gy × 3` monotherapy MPR/pCR) is absent; Figure 11 presents conditional curves only (`MPR` 95% CrI $> 0$ for assumed $p_{10} \le$ `{python} M['alt_mpr_p95']`; median crossing `{python} M['alt_mpr_cross']`), bounded by ablative `MISSILE-NSCLC` (`22/35`). Notably, 3-year DFS was `63% vs 67%` despite the 8× MPR increase.
-- **Cross-Module Forking-Paths Shrinkage:** Pooling module-level effects under a shared hyperprior quantifies multiple-comparison shrinkage across `{python} M['total_specs_run']` specifications:
+Everything above leads to **Figure 8** and **Figure 9**—the clearest Bayesian argument for better clinical trial design in radiation-immunotherapy:
 
-```{python}
-#| echo: false
-clean_md(df_fp)
-```
-
-- **Time-to-Event Survival Layer (Binary Response as a Surrogate):**
-  Pooled metastatic abscopal trials (`Theelen`, `CHEERS`, `Schoenfeld`; `McBride` reported no Cox HRs, PFS $P=.79$, OS $P=.75$) yield **PFS HR `{python} M['surv_absc_pfs']`** and **OS HR `{python} M['surv_absc_os']`**. Conversely, curative-intent Phase II/III local RT ± ICI trials (`KEYNOTE-867`, `SWOG S1914`, `I-SABR`, `JAVELIN HN100`) yield pooled **EFS/PFS HR `{python} M['surv_cur_efs']`** and **OS HR `{python} M['surv_cur_os']`**, underscoring that binary response gains do not reliably guarantee survival benefit.
+1. **Why a Single $2\times 2$ RCT Outperforms Cross-Trial Borrowing (Figure 8):**
+   When we feed an **ideal 4-arm $2\times 2$ factorial RCT ($n = 50/\text{arm}$, $N = 200$ total)** into the **exact same `03_factorial_2x2_trial.stan` model** (with zero cross-trial bias needed, $\sigma_{\mathrm{trans}} = 0$), the 95% credible interval width on ARD interaction collapses to **`{python} M['sim2x2_width']`** (`{python} M['sim2x2_ard']`)—compared with **`{python} M['br_t075_width']`** for cross-trial Breast PD-L1− under realistic transportability uncertainty, even though the cross-trial dataset includes over 700 patients! **Extra sample size in external trials cannot buy back missing randomization.**
+2. **Why Survival Endpoints Remain Essential (Figure 9):**
+   Binary response is a surrogate. In Stan Model 5 (`05_survival_meta.stan`), pooled metastatic abscopal trials show OS HR **`{python} M['surv_absc_os']`**, whereas curative-intent Phase III trials of local RT + ICI (`KEYNOTE-867`, `SWOG S1914`, `JAVELIN HN100`) show pooled OS HR **`{python} M['surv_cur_os']`**, and `Altorki` 3-year DFS was `63% vs 67%` despite an 8× MPR increase. Future $2\times 2$ (or biomarker-stratified 3-arm) trials must pair pathologic/radiologic endpoints with mature event-free and overall survival.
 
 ::: {.panel-tabset}
 
-### Altorki Conditional Bounds (Fig 11)
-![](figures/fig11_altorki_conditional_bounds.png)
+### Why We Need a 2×2 RCT (Fig 8)
+![](figures/fig08_stan_why_2x2_rct.png)
 
-### Survival Surrogacy Layer (Fig 12)
-![](figures/fig12_survival_surrogacy_layer.png)
+### Survival Surrogacy Layer (Fig 9)
+![](figures/fig09_stan_survival_layer.png)
 
-### Arm-Level PSIS-LOO (Fig 13)
-![](figures/fig13_arm_level_psis_loo.png)
-
-### Fake-Data Recovery & SBC (Fig 14)
-![](figures/fig14_fake_data_and_sbc.png)
+### Stan Code (`05_survival_meta.stan`)
+```{python}
+#| echo: false
+show_stan("stan/05_survival_meta.stan")
+```
 
 :::
 
 ---
 
-## Numerical Validation, Limitations, & What Would Change Our Mind
+## Stan + Rust `nutpie` Workflow & Calibration Diagnostics
 
-- **Numerical Validity (Scoped Strictly to Computation, Not Exchangeability):** Primary NUTS fit achieved `{python} M['diag_div']` divergences, $\max \hat{R} =$ `{python} M['diag_rhat']`, $\min\text{Bulk ESS} =$ `{python} M['diag_bess']`, $\min\text{Tail ESS} =$ `{python} M['diag_tess']`, E-BFMI `{python} M['diag_bfmi']`. Fake-data recovery accurately recovered both a simulated null ($\mu=0$: **`{python} M['fake_null_rec']`**) and a simulated true effect ($\mu=+1.0$: **`{python} M['fake_true_rec']`**), and 20-replicate SBC passed rank uniformity (KS $p$: $\mu =$ `{python} M['sbc_p_mu']`, $\tau =$ `{python} M['sbc_p_tau']`; Figure 14).
-- **Confounding & Speculation Boundaries:** Any hypothesis linking stronger response contrasts to hypofractionated priming, draining lymph-node sparing, or immune-cold sensitization is **speculation** not directly tested by a randomized term here, because fractionation is confounded with concurrent chemotherapy, nodal volume, sequencing, disease site, and endpoint definition.
-- **What Would Support *No Interaction*:** (1) A Phase III trial of focal SBRT + PD-1 vs PD-1 alone in ICI-naive NSCLC showing $\mathrm{OR} \le 1.25$ and OS $\mathrm{HR} \ge 0.90$; (2) a harmonized PD-L1-negative breast RCT (`NACT + iSBRT + ICI` vs `NACT + ICI`) showing $\Delta\mathrm{pCR} < 5\text{ pp}$ (or showing true `No_ICI` pCR $\ge 15\%$); (3) mature `Neo-CheckRay` or `STELLAR II` survival readouts failing to show DFS/EFS benefit.
-- **Unverified / Derived Items Flagged Explicitly:** `MDACC` standalone Best ARR (`8/36` vs `17/36`) and 12-wk ARR (`7/36` vs `12/36`) are `DERIVED` from `Theelen 2021` minus `PEMBRO-RT`; `McBride` published no Cox HRs; `TORCH-iTNT` (`70/78` of `192`) and `STELLAR II` are ASTRO 2026 conference abstracts pending full peer-reviewed ITT tables; `Pakkala` randomized-to-evaluable attrition and mature breast EFS HRs remain `UNVERIFIED`.
+All Stan models sampled via Rust `nutpie` (`adapt_delta = 0.96`, 4 chains × 1,500 warmup + 1,500 sampling draws) achieved clean convergence on the primary model (**`{python} M['diag_div']` divergences**, $\max \hat{R} =$ `{python} M['diag_rhat']`, $\min\text{Bulk ESS} =$ `{python} M['diag_bess']`, $\min\text{E-BFMI} =$ `{python} M['diag_bfmi']`). Fake-data recovery cleanly recovered both a simulated null ($\mu=0$: **`{python} M['fake_null']`**) and a simulated true effect ($\mu=+1.0$: **`{python} M['fake_true']`**), and 25-replicate Simulation-Based Calibration (SBC) prior-rank ECDFs track the uniform diagonal cleanly (Figure 12). *(Note: these diagnostics validate computational accuracy of the Stan sampler—the scientific uncertainty of cross-trial borrowing is encoded explicitly in the priors above.)*
+
+::: {.panel-tabset}
+
+### Arm-Level PPC (Fig 10)
+![](figures/fig10_stan_arm_ppc.png)
+
+### Trankplot & Energy (Fig 11)
+![](figures/fig11_stan_hmc_diagnostics.png)
+
+### Fake-Data & SBC (Fig 12)
+![](figures/fig12_stan_fake_data_and_sbc.png)
+
+:::
