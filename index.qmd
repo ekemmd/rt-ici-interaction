@@ -1,6 +1,6 @@
 ---
-title: "Evaluating Radiotherapy and Immune Checkpoint Inhibitor Interaction Across Randomized Trials"
-subtitle: "A Multi-Scale Bayesian Meta-Analysis on Bliss-Hazard and Logit Scales"
+title: "Radiotherapy and Immune Checkpoint Inhibitor Combinations: A Hypothesis-Generating Bayesian Synthesis"
+subtitle: "Multi-Scale Analysis of Randomized Phase II/III Evidence Across Bliss-Hazard, Additive Risk, and Logit Scales"
 author: "ekemmd"
 date: last-modified
 format:
@@ -8,79 +8,101 @@ format:
     title-block-banner: true
 ---
 
-::: {.callout-important appearance="simple"}
-## Executive Summary
-A multi-scale Bayesian synthesis of randomized controlled trials (RCTs) reveals **high posterior probabilities of positive RT × ICI interaction across focal and hypofractionated radiation paradigms**, paired with meaningful **clinical heterogeneity across disease contexts and fractionation schedules**:
+```{python}
+#| echo: false
+import json
+import pandas as pd
+from IPython.display import Markdown
 
-1. **Systemic Non-Irradiated Response (Primary Analysis, $J=5$ comparative RCTs):** Adding focal SBRT to ICI yields a **90.0% posterior probability of positive potentiation on the Logit scale** (RE pooled **OR 1.49**, 95% CrI `0.75–2.82`; **9:1 posterior odds**; FE **$\Pr(\mathrm{OR}>1) = 96.3\%$**) and a **96% posterior probability of positive Bliss-Hazard interaction** (**$I_{\mathrm{Bliss}} = +0.111$**, 95% CrI `−0.012 to +0.240`; **24:1 odds**; **`92%`** even under an assumed `2%` out-of-field RT monotherapy rate). Between-trial heterogeneity is notable ($\tau = 0.36$; **80% predictive probability** of benefit in a new unselected trial, 95% predictive interval `0.40–5.29`), with exploratory stratification showing **$\Pr(\mathrm{OR} > 1) = 97.3\%$** in **ICI-naive metastatic NSCLC (OR 2.46)** versus **$\Pr = 52.8\%$** in other or PD-(L)1-refractory cohorts (**OR 1.03**; subgroup contrast $\Pr(\beta > 0) = 94.5\%$).
-2. **Early ER+/HER2− Breast Cancer (3-RCT Cross-Trial DiD, pCR):** In the **PD-L1-negative subgroup** (`Neo-CheckRay` Arm 2 control: `1/29`), the posterior probability of positive interaction is **98.8% on the Bliss-Hazard scale** (**82:1 posterior odds**; $I_{\mathrm{Bliss}} = +0.239$, 95% CrI `+0.034 to +0.514`; excess-over-Bliss **`+19.4 pp`**)—rising to **99.6%** in Arms 2+3 (`+20.3 pp`)—and is virtually identical against `CheckMate 7FL` (`98.7%`, `+0.247`) and `KEYNOTE-756` (`98.9%`, `+0.235`). On the Logit scale, **$\Pr(\mathrm{OR}_{\mathrm{int}} > 1) = 93.8\%\text{–}96.6\%$** (3-RCT RE **OR 3.11**). By contrast, overall unselected ITT breast cancer shows little evidence of interaction ($\Pr = 64.1\%$ Bliss-Hazard, `59.7%` Logit), consistent with RT preferentially sensitizing immune-cold (PD-L1-negative) tumors.
-3. **Local Irradiated-Target Systems (NSCLC & pMMR Rectal):** In operable NSCLC (`Altorki`), `8 Gy × 3` + durvalumab achieves **$>95\%$ posterior probability of positive Bliss-Hazard synergy** on MPR for any realistic sub-ablative monotherapy rate below ~30%. In pMMR rectal cancer, hypofractionated `5×5 Gy` SCRT + consolidation PD-1 demonstrates **100% posterior probability** of within-trial response gain (**OR `2.94–2.97`** in `STELLAR II` & `SPRING-01`; `TORCH-iTNT` Total CR **OR `2.70`**) in sharp contrast to null `50.4 Gy` concurrent LCRT (`NRG-GI002`, **OR `1.11`**, $\Pr = 62\%$); on endpoint-matched surgical pCR, combined efficacy sits near Bliss additivity ($I_{\mathrm{Bliss}} \approx 0$) at `FOWARC 6.6%` and shifts progressively positive at higher baseline chemo-alone rates.
+with open("data/summary_metrics.json") as f:
+    M = json.load(f)
+
+df1 = pd.read_csv("data/table1_primary_abscopal_synthesis.csv")
+df2 = pd.read_csv("data/table2_breast_multiscale_did.csv")
+```
+
+::: {.callout-note appearance="simple"}
+## Scope, Key Limitations, and Summary of Findings
+**Important Scope & Evidence Limits:** No 4-arm $2\times 2$ factorial RCT of radiotherapy (RT) × immune checkpoint inhibition (ICI) exists in oncology. The primary synthesis below pools **five small, open-label Phase II comparative RCTs** ($N=359$) on non-irradiated objective response, complemented by cross-trial comparisons in early breast cancer, rectal cancer, and operable NSCLC. Furthermore, **large Phase III survival trials of RT + ICI have largely been negative**—including both concurrent definitive chemoradiation (`JAVELIN HN100`, `KEYNOTE-412`, `CALLA`) and ablative SBRT in unresected Stage I–II NSCLC (`KEYNOTE-867`, `SWOG S1914`), with `KEYNOTE-A18` (cervical CRT) and `PACIFIC` (post-CRT consolidation) as notable exceptions. Accordingly, all analyses below are **hypothesis-generating**.
+
+1. **Primary Analysis — Non-Irradiated Metastatic Response ($J=5$ comparative RCTs):** Across five comparative RCTs of focal RT added to ICI, the posterior distribution favors a modest positive average add-on effect: **OR `{python} M['prim_or']` (95% CrI `{python} M['prim_or_cri']`)**, $\Pr(\mathrm{OR} > 1) =$ **`{python} M['prim_pr_gt1']`**, $\Pr(\mathrm{OR} > 1.25\text{ [above ROPE]}) =$ **`{python} M['prim_pr_gt_rope']`**, and $\Pr(\text{inside ROPE }[0.80\text{–}1.25]) =$ **`{python} M['prim_pr_in_rope']`**. On the population-mean Bliss-Hazard scale, $I_{\mathrm{Bliss}} =$ **`{python} M['prim_bh']` (`{python} M['prim_bh_cri']`, $\Pr > 0 =$ `{python} M['prim_bh_pr']`)**, with standardized ARD **`{python} M['prim_ard']` (`{python} M['prim_ard_cri']`)**. Between-trial heterogeneity is substantial ($\tau =$ `{python} M['prim_tau']`, 95% CrI `{python} M['prim_tau_cri']`), producing a wide **95% future-trial predictive interval of `{python} M['prim_pred_cri']`** ($\Pr(\mathrm{OR}_{\mathrm{new}} > 1) =$ `{python} M['prim_pred_pr_gt1']`). Leave-one-out omission of `MDACC` lowers the pooled OR to `{python} M['loso_mdacc_or']` ($\Pr =$ `{python} M['loso_mdacc_pr']`), indicating substantial sensitivity to individual studies.
+2. **Secondary Cross-Trial Comparisons (Local Irradiated Endpoints):** In early ER+/HER2− breast cancer, overall ITT Difference-in-Differences (DiD) between `Neo-CheckRay` and `CheckMate 7FL` / `KEYNOTE-756` is near null (**OR `{python} M['br_itt_or']`**, $I_{\mathrm{Bliss}} =$ `{python} M['br_itt_bh']`, ARD `{python} M['br_itt_ard']`). An exploratory PD-L1-negative subgroup (`1/29` control events in `Neo-CheckRay`) shows a positive shift across Bliss-Hazard (`{python} M['br_nre3_bh']`, $\Pr =$ `{python} M['br_nre3_bh_pr']` under RE), ARD (`{python} M['br_nre3_ard']`, $\Pr =$ `{python} M['br_nre3_ard_pr']`), and Logit OR (`{python} M['br_nre3_or']`, $\Pr =$ `{python} M['br_nre3_or_pr']`), though confounded by cross-trial PD-L1 assay and protocol differences. In pMMR rectal cancer, adding PD-1 to `5×5 Gy` SCRT (`STELLAR II`, `SPRING-01`) yields large within-trial pCR gains (**OR `{python} M['rect_st2_pcr_or']`** and **`{python} M['rect_sp1_pcr_or']`**) relative to `50.4 Gy` concurrent LCRT (`NRG-GI002`, **OR `{python} M['rect_nrg_pcr_or']`**; cross-trial ROR `{python} M['rect_ror_st2_nrg']`), yet endpoint-matched surgical pCR sits near Bliss additivity ($I_{\mathrm{Bliss}} =$ `{python} M['rect_fowarc_bh']`, ARD `{python} M['rect_fowarc_ard']`) at historical `FOWARC` chemo-alone rates (`6.6%`).
 :::
 
-**Reproducibility & Downloads:**
-[All 18 Figures + CSVs (ZIP)](downloads/rt_ici_manuscript_figures.zip) ·
-[PyMC Analysis Script (`analysis.py`)](analysis.py) ·
+**Code & Data:**
+[View Source Code on GitHub (`analysis.py`)](https://github.com/ekemmd/rt-ici-interaction/blob/main/analysis.py) ·
+[Download All 18 Figures + CSVs (ZIP)](downloads/rt_ici_manuscript_figures.zip) ·
 [Table 1 CSV](data/table1_primary_abscopal_synthesis.csv) ·
 [Table 2 CSV](data/table2_breast_multiscale_did.csv)
 
 ---
 
-## Statistical Framework & Choice of Interaction Scale
+## Study Selection, Eligibility, and Trial Characteristics
 
-### Why Interaction Scale Choice Is Scientifically Decisive
-For a binary clinical response $Y \in \{0, 1\}$ under a $2\times 2$ factorial structure with response probabilities $p_{00}$ (neither), $p_{10}$ (RT alone), $p_{01}$ (ICI alone), and $p_{11}$ (RT + ICI), **interaction is scale-dependent** (Bliss 1939; Rothman 2012; VanderWeele & Knol 2014). A rigorous interaction claim requires a scale on which **zero interaction ($I = 0$) remains mathematically achievable ($p_{11} \in (0, 1)$) even when both treatments have large, nonzero main effects** ($p_{10} > p_{00}$ and $p_{01} > p_{00}$).
+This analysis is a **targeted, non-registered hypothesis-generating synthesis** rather than a formal PRISMA systematic review; no formal risk-of-bias scoring or publication-bias funnel test was conducted (with $J=5$, funnel tests have negligible power). Trials were grouped strictly by **randomization axis** and **endpoint anatomy** so incompatible estimands were never pooled:
 
-| Scale | Zero-Interaction Null ($I = 0$) | Always Achievable ($p_{11} \in (0,1)$) Under Nonzero Main Effects? | Well-Defined at $p_{00} = 0$? | Cross-Trial Baseline Invariance (DiD) |
-|---|---|---|---|---|
-| **Bliss-Hazard ($H = -\log(1 - p)$)** | $I_{\mathrm{Bliss}} = (H_{11}-H_{10}) - (H_{01}-H_{00}) = 0$ | **Yes — always** | **Yes** (singularity-free) | **Yes** (additive hazard shift cancels) |
-| **Logit (Odds Ratio)** | $\theta_{\mathrm{logit}} = \log\!\left(\frac{\mathrm{OR}_{11}}{\mathrm{OR}_{10}\,\mathrm{OR}_{01}}\right) = 0$ | **Yes** (whenever $p_{00} > 0$) | **No** ($\mathrm{logit}(0) \to -\infty$) | **Yes** (additive log-odds shift cancels) |
-| **Additive Risk Difference (ARD)** | $I_{\mathrm{ARD}} = p_{11} - p_{10} - p_{01} + p_{00} = 0$ | **No** (exceeds $1.0$ if $p_{10}+p_{01}-p_{00} > 1$) | Only at low rates | **No** (baseline-dependent) |
-| **Multiplicative Risk Ratio (RR)** | $p_{11} = p_{10}p_{01} / p_{00}$ | **No** (exceeds $1.0$ easily) | **No** (divides by $0$) | Yes (if $p_{00} > 0$) |
+- **Primary Cohort ($J=5$ comparative RCTs):** Comparative 1:1 randomized trials comparing focal RT + ICI vs. ICI alone on **non-irradiated objective response** in metastatic solid tumors. Two small non-comparative randomized Phase II studies (`TONIC`, `Pakkala`) were excluded from the primary pool because they were designed as single-arm signal-finding cohorts rather than powered head-to-head comparisons, and are evaluated only in sensitivity analysis ($J=7$).
+- **Secondary Local-Target Cohorts (Unpooled Across Diseases):** Randomized local-response trials (`Neo-CheckRay`, `CheckMate 7FL`, `KEYNOTE-756`, `STELLAR II`, `SPRING-01`, `TORCH-iTNT`, `NRG-GI002`, `Altorki`) analyzed within disease-specific modules.
+- **Excluded Survival-Only & Responder-Selected Phase III Trials (Contextual Benchmark):** `KEYNOTE-867` (Stage I–II NSCLC SBRT ± pembrolizumab, stopped for futility, EFS HR 0.92), `SWOG S1914` (Stage I–II NSCLC SBRT ± atezolizumab, negative), `I-SABR` (Phase II SABR ± nivolumab, 4-yr EFS HR 0.38), `JAVELIN HN100` (HNSCC CRT ± avelumab, negative PFS; CR `50.9% vs 50.4%`), `KEYNOTE-412` (HNSCC CRT ± pembrolizumab, missed primary EFS), `CALLA` (cervical CRT ± durvalumab, negative PFS HR 0.84), `KEYNOTE-A18` (cervical CRT ± pembrolizumab, positive PFS/OS with +2.0% CR delta), and `PACIFIC` (post-CRT consolidation in non-progressors).
 
-Accordingly, we evaluate interaction on the two mathematically valid, non-saturating scales:
-
-1. **Bliss-Hazard Scale ($H = -\log(1 - p)$ — Sufficient-Cause / Mechanistic Independence):**
-   Under independent biological tumor clearance acting on the $(1 - p_{00})$ non-responding fraction, failure probabilities multiply:
-   $$1 - p_{11}^{\mathrm{Bliss}} = \frac{(1 - p_{10})(1 - p_{01})}{1 - p_{00}} \iff H_{11} - H_{10} = H_{01} - H_{00}$$
-   Deviations $I_{\mathrm{Bliss}} > 0$ directly quantify excess tumor-clearance hazard above independent biological action. Using the exact identity $-\log(1 - \mathrm{sigmoid}(\eta)) \equiv \mathrm{log1pexp}(\eta)$, $I_{\mathrm{Bliss}}$ is computed smoothly from unconstrained Binomial-logit posteriors.
-2. **Logit (Odds-Ratio) Scale ($\theta_{\mathrm{logit}}$):**
-   Provides the standard regression interaction parameter whenever $p_{00} > 0$. Where untreated spontaneous clearance is essentially zero ($p_{00} \to 0$, as in operable NSCLC), $\mathrm{logit}(p_{00}) \to -\infty$, so inference is restricted to the Bliss-Hazard scale.
-
-### Bayesian Model Specification & Non-Dichotomized Inference
-Unlike frequentist null-hypothesis testing—which collapses continuous evidence into a binary "significant vs. null" verdict based on whether a 95% confidence interval barely touches zero—**Bayesian inference quantifies the full posterior distribution of the interaction parameter**, reporting:
-- **Posterior probability of positive interaction** ($\Pr(\mathrm{OR} > 1)$ and $\Pr(I_{\mathrm{Bliss}} > 0)$) and corresponding **posterior odds** ($\Pr / (1 - \Pr)$),
-- **Central credible intervals** (66% and 95% CrI) alongside the **Region of Practical Equivalence (ROPE, `OR 0.80–1.25`)**, and
-- **Future-trial predictive distributions** ($\delta_{\mathrm{new}} \sim \mathcal{N}(\mu, \tau^2)$), distinguishing certainty about the *average* effect from expected variability in a *new* trial.
-
-For hierarchical meta-analysis, we use a **one-stage non-centered Binomial-Normal model**:
-$$k_{j0} \sim \mathrm{Binomial}\!\left(n_{j0},\,\mathrm{logit}^{-1}(\alpha_j)\right), \qquad k_{j1} \sim \mathrm{Binomial}\!\left(n_{j1},\,\mathrm{logit}^{-1}(\alpha_j + \delta_j)\right)$$
-$$\alpha_j \sim \mathcal{N}(0, 1.5), \qquad \mu \sim \mathcal{N}(0, 1.5), \qquad \tau \sim \mathrm{HalfNormal}(0.75), \qquad \delta_j = \mu + \tau z_j, \quad z_j \sim \mathcal{N}(0, 1)$$
-The exact Binomial likelihood handles zero-event arms (`Pakkala` `0/8`) without continuity corrections; $\alpha_j \sim \mathcal{N}(0, 1.5)$ induces a near-uniform probability-scale prior on $(0, 1)$ (Figure 11); $\mu \sim \mathcal{N}(0, 1.5)$ is centered symmetrically at the null (95% prior OR `0.05–19.2`); and non-centered parameterization eliminates funnel geometry near $\tau \to 0$. All unpooled arm posteriors and local bounded sensitivities use exact analytical Jeffreys $\mathrm{Beta}(k+0.5,\; n-k+0.5)$ conjugate sampling ($6{,}000$ exact draws).
+| Module | Trial (NCT) | Phase / Blinding | Disease Setting | ICI Regimen | RT Dose & Target | Endpoint (Role) | Observed Arms (`Ctrl` vs `Combo`) |
+|---|---|---|---|---|---|---|---|
+| **Primary (01→11)** | PEMBRO-RT (NCT02492568) | Ph II, open-label | Met NSCLC (ICI-naive) | Pembrolizumab | 8 Gy × 3 (1 site) | 12-wk non-irrad ORR (Primary) | `7/40` vs `13/36` |
+| **Primary (01→11)** | MDACC (NCT02444741) | Ph I/II, open-label | Met NSCLC (ICI-naive) | Pembrolizumab | 50 Gy/4fx or 45 Gy/15fx (1 site) | Best out-of-field ARR (Secondary/Pooled) | `8/36` vs `17/36` |
+| **Primary (01→11)** | CHEERS (NCT03511391) | Ph II, open-label | Met solid tumor basket | Anti-PD-(L)1 | 8 Gy × 3 (≤3 sites) | Non-irrad ORR (Secondary; PFS primary) | `11/52` vs `13/47` |
+| **Primary (01→11)** | McBride (NCT02684253) | Ph II, open-label | Met HNSCC (ICI-naive) | Nivolumab | 9 Gy × 3 (1 site) | Non-irrad ORR (Primary) | `10/29` vs `9/31` |
+| **Primary (01→11)** | Schoenfeld (NCT02888743) | Ph II, open-label | PD-(L)1-refractory NSCLC | Durva + Treme | 8 Gy × 3 HFRT (1 site) | Non-irrad ORR (Primary) | `3/26` vs `3/26` |
+| **Sens $J=7$** | TONIC (NCT02499367) | Ph II non-comp, open | Met TNBC | Nivolumab | 8 Gy × 3 induction (1 site) | ORR (Primary, non-comp) | `2/12` vs `1/12` |
+| **Sens $J=7$** | Pakkala (NCT02701400) | Ph II non-comp, open | Relapsed SCLC | Durva + Treme | 9 Gy × 3 (1 site) | ORR (Secondary, non-comp) | `0/8` vs `2/7` |
+| **Breast DiD** | Neo-CheckRay (NCT03875573) | Ph II, open-label | Early ER+/HER2− BC | Durva ± Oleclumab + NACT | 8 Gy × 3 primary tumor | pCR (Secondary; RCB 0/1 primary) | ITT `8/48` vs `15/51`; PD-L1− `1/29` vs `9/32` |
+| **Breast DiD** | CheckMate 7FL (NCT04109066) | Ph III, double-blind | Early ER+/HER2− BC | Nivolumab + NACT | None | pCR (Primary) | ITT `35/253` vs `63/257`; SP142− `16/150` vs `22/155` |
+| **Breast DiD** | KEYNOTE-756 (NCT03725059) | Ph III, double-blind | Early ER+/HER2− BC | Pembrolizumab + NACT | None | pCR (Co-primary) | ITT `100/643` vs `154/635`; CPS<1 `4/154` vs `11/153` |
+| **Rectal** | STELLAR II (NCT05484024) | Ph III, open-label | pMMR LARC | Sintilimab + CAPOX | 5 Gy × 5 pelvic SCRT | Total CR (Primary) / Surg pCR | CR `78/291` vs `150/289`; pCR `48/247` vs `88/211` |
+| **Rectal** | SPRING-01 | Ph II, open-label | pMMR LARC | Sintilimab + CAPOX | 5 Gy × 5 pelvic SCRT | Surg pCR (Primary) | `16/49` vs `29/49` |
+| **Rectal** | TORCH-iTNT (NCT06281405) | Ph II/III, open-label | pMMR LARC | Toripalimab + CAPOX | ± 5 Gy × 5 pelvic SCRT | Total CR (Primary) / Surg pCR | CR `26/70` vs `48/78`; pCR `19/58` vs `23/52` |
+| **Rectal** | NRG-GI002 (NCT02921256) | Ph II, open-label | LARC | Pembrolizumab + FOLFOX/CRT | 50.4 Gy pelvic LCRT | Surg pCR (Secondary; NAR primary) | `20/68` vs `22/69` |
+| **NSCLC Bound** | Altorki (NCT02904954) | Ph II, open-label | Stage I–IIIA NSCLC | Durvalumab | 8 Gy × 3 primary tumor | MPR (Primary) / pCR | MPR `2/30` vs `16/30`; pCR `0/30` vs `8/30` |
 
 ---
 
-## Primary Analysis: Systemic Non-Irradiated Abscopal Response ($J = 5$ Comparative RCTs)
+## Statistical Framework & Interaction Scale Hierarchy
 
-Five comparative 1:1 RCTs (`PEMBRO-RT`, `MDACC`, `CHEERS`, `McBride`, `Schoenfeld HFRT`) randomized metastatic patients to focal hypofractionated RT + ICI versus ICI alone and assessed objective response strictly in **non-irradiated lesions**. Two non-comparative randomized Phase II trials (`TONIC` and `Pakkala`) are evaluated in sensitivity analysis ($J = 7$). Because out-of-field response to focal RT alone is near zero, the randomized add-on contrast directly tests systemic RT × ICI interaction—explicitly stress-tested below for nonzero RT monotherapy rates up to `5%`.
+For binary response probabilities $p_{00}, p_{10}, p_{01}, p_{11}$, three distinct no-interaction nulls exist when both main effects are positive ($p_{10} > p_{00}$ and $p_{01} > p_{00}$):
+
+1. **Bliss-Hazard Independence ($H = -\log(1 - p)$):**
+   $$p_{11}^{\mathrm{Bliss}} = 1 - \frac{(1 - p_{10})(1 - p_{01})}{1 - p_{00}} \iff I_{\mathrm{Bliss}} = (H_{11} - H_{10}) - (H_{01} - H_{00}) = 0$$
+   Always satisfies $p_{11}^{\mathrm{Bliss}} \in (0, 1)$ and remains singularity-free at $p_{00} = 0$.
+2. **Additive Risk Difference (ARD — Rothman / VanderWeele & Knol Sufficient-Cause Scale):**
+   $$p_{11}^{\mathrm{ARD}} = p_{10} + p_{01} - p_{00} \iff I_{\mathrm{ARD}} = (p_{11} - p_{10}) - (p_{01} - p_{00}) = 0$$
+   In causal inference (Rothman 2012; VanderWeele & Knol 2014), **mechanistic sufficient-cause synergism** corresponds to positive interaction on the **ARD scale**, not the Bliss scale. For any two beneficial treatments:
+   $$p_{11}^{\mathrm{ARD}} - p_{11}^{\mathrm{Bliss}} = \frac{(p_{10} - p_{00})(p_{01} - p_{00})}{1 - p_{00}} \ge 0$$
+   Thus **Bliss independence is strictly more lenient than ARD** (a positive ARD interaction guarantees a positive Bliss interaction, but sub-additive combinations can still appear positive under Bliss). Although ARD can exceed $1.0$ when main effects are very large, it remains well within $(0, 1)$ across the `3%–60%` response rates observed here; we therefore report **ARD alongside Bliss-Hazard and Logit**.
+3. **Logit (Odds-Ratio) Scale ($\theta_{\mathrm{logit}} = \log[\mathrm{OR}_{11}/(\mathrm{OR}_{10}\mathrm{OR}_{01})]$):**
+   Always bounded in $(0, 1)$ for $p_{00} > 0$ and invariant to additive baseline log-odds shifts, though undefined at $p_{00} = 0$.
+
+### Model Specification & Prior Sensitivity
+For the primary abscopal meta-analysis, we fit a non-centered one-stage Binomial-Normal model:
+$$k_{j0} \sim \mathrm{Binomial}\!\left(n_{j0},\,\mathrm{logit}^{-1}(\alpha_j)\right), \qquad k_{j1} \sim \mathrm{Binomial}\!\left(n_{j1},\,\mathrm{logit}^{-1}(\alpha_j + \delta_j)\right)$$
+$$\alpha_j \sim \mathcal{N}(0, 1.5), \qquad \mu \sim \mathcal{N}(0, 1.5), \qquad \tau \sim \mathrm{HalfNormal}(0.75), \qquad \delta_j = \mu + \tau z_j, \quad z_j \sim \mathcal{N}(0, 1)$$
+Population-mean Bliss-Hazard and ARD effects are evaluated directly at the **population mean $\mu$** and average baseline $\bar{\alpha}$ (`log1pexp(alpha_bar + mu) - log1pexp(alpha_bar)`), ensuring identical RE uncertainty across all three scales. Because $\tau$ is strongly prior-influenced at $J=5$, we pre-specify sensitivity checks across $\tau \sim \mathrm{HalfNormal}(0.50)$, $\mathrm{HalfCauchy}(0.50)$, an empirical meta-analytic $\mathrm{LogNormal}(-1.2, 0.7)$ (median $\tau \approx 0.30$), and a narrower effect prior $\mu \sim \mathcal{N}(0, 0.75)$.
+
+---
+
+## Primary Analysis: Non-Irradiated Metastatic Add-On Response ($J = 5$ Comparative RCTs)
+
+Because all five comparative trials compare **RT + ICI vs. ICI alone**, the estimand is the **RT add-on effect in non-irradiated lesions**. Equating this add-on effect to a $2\times 2$ interaction requires assuming zero out-of-field monotherapy RT effect ($h_{\mathrm{RT}} = 0$); under that assumption, the sign of the effect is identical across Logit, Bliss-Hazard, and ARD scales.
 
 ```{python}
 #| echo: false
-import pandas as pd
-from IPython.display import Markdown
-
-df1 = pd.read_csv("data/table1_primary_abscopal_synthesis.csv")
-df1_main = df1.head(5)
+df1_main = df1.head(9)
 tbl1 = pd.DataFrame({
     "Specification": df1_main["model"],
-    "J": df1_main["J"],
-    "Logit OR (95% CrI)": [f"{r.OR_med:.2f} ({r.OR_lo95:.2f}–{r.OR_hi95:.2f})" for r in df1_main.itertuples()],
-    "Pr(OR > 1)": [f"{r.P_OR_gt1*100:.1f}%" for r in df1_main.itertuples()],
-    "95% Predictive Int": [f"{r.Pred95_lo:.2f}–{r.Pred95_hi:.2f}" for r in df1_main.itertuples()],
-    "Bliss-H (95% CrI)": [
-        "—" if pd.isna(r.h_bliss_med) else f"{r.h_bliss_med:+.3f} ({r.h_bliss_lo95:+.3f} to {r.h_bliss_hi95:+.3f})"
-        for r in df1_main.itertuples()
-    ],
-    "τ (med)": [f"{r.tau_med:.2f}" for r in df1_main.itertuples()],
+    "OR (95% CrI)": [f"{r.OR_med:.2f} ({r.OR_lo95:.2f}–{r.OR_hi95:.2f})" for r in df1_main.itertuples()],
+    "Pr(>1)": [f"{r.P_OR_gt1*100:.1f}%" for r in df1_main.itertuples()],
+    "Pr(>1.25)": [f"{r.P_gt_ROPE*100:.1f}%" for r in df1_main.itertuples()],
+    "Pr(ROPE)": [f"{r.P_in_ROPE*100:.1f}%" for r in df1_main.itertuples()],
+    "95% Pred Int": [f"{r.Pred95_lo:.2f}–{r.Pred95_hi:.2f}" for r in df1_main.itertuples()],
+    "τ (95% CrI)": [f"{r.tau_med:.2f} ({r.tau_lo95:.2f}–{r.tau_hi95:.2f})" if r.tau_med > 0 else "0.00" for r in df1_main.itertuples()],
 })
 Markdown(tbl1.to_markdown(index=False))
 ```
@@ -101,52 +123,48 @@ Markdown(tbl1.to_markdown(index=False))
 
 :::
 
-### Full Bayesian Interpretation of the Systemic Abscopal Findings
+### Interpretation of Primary Findings
 
-1. **High Posterior Probability of Positive Average Interaction (Figures 1 & 4):**
-   Even under a conservative hierarchical Random-Effects model across 5 heterogeneous solid-tumor RCTs, the data shift the diffuse prior (`Pr = 49.3%`) sharply upward to **$\Pr(\mathrm{OR} > 1) = 90.0\%$** (**9:1 posterior odds** in favor of benefit; median **OR 1.49**, 66% CrI `~1.12–1.95`, 95% CrI `0.75–2.82`). Under Fixed-Effects, **$\Pr(\mathrm{OR} > 1) = 96.3\%$** (`OR 1.54`, 95% CrI `0.96–2.48`). On the **Bliss-Hazard scale** (Figure 4), the posterior probability of positive systemic interaction is even higher: **$\Pr(I_{\mathrm{Bliss}} > 0) = 96\%$** (**24:1 posterior odds**; $I_{\mathrm{Bliss}} = +0.111$, 95% CrI `−0.012 to +0.240`) at $h_{\mathrm{RT}} = 0$, and remains **$\Pr(I_{\mathrm{Bliss}} > 0) = 92\%$** (**11.5:1 odds**) even if single-site RT alone carries a `2%` out-of-field response rate (dropping to `82%` only under an implausibly high `5%` monotherapy abscopal rate). A frequentist reading might dismiss these intervals for barely clipping zero; a proper Bayesian reading recognizes **strong probabilistic evidence of a positive mean interaction** whose exact magnitude remains uncertain due to limited sample size ($N=359$ across 5 trials).
-2. **Separating Average Synergy From Between-Trial Heterogeneity ($\tau = 0.36$):**
-   While the probability that the *mean* effect is positive is high (`90%–96%`), the **95% Future-Trial Predictive Distribution (`0.40–5.29`, $\Pr(\mathrm{OR}_{\mathrm{new}} > 1) = 80\%$)** shows why heterogeneity matters clinically: an 80% predictive probability favors benefit in a future trial, yet `~20%` of the predictive mass falls below `OR = 1.0`, indicating that systemic potentiation is **context-sensitive rather than uniform across all tumor types and treatment lines**.
-3. **Exploratory Subgroup Meta-Regression Explains the Heterogeneity (Figure 2):**
-   Post-hoc stratification separating **ICI-naive metastatic NSCLC (`PEMBRO-RT` + `MDACC`)** from **non-NSCLC and PD-(L)1-refractory trials (`CHEERS`, `McBride`, `Schoenfeld`)** resolves much of the heterogeneity ($\tau$ drops from `0.36` to `0.26`):
-   - **ICI-naive mNSCLC ($J=2$):** **OR 2.46 (95% CrI `0.99–5.89`)**, **$\Pr(\mathrm{OR} > 1) = 97.3\%$** (**36:1 posterior odds**; 95% predictive interval `0.69–8.28`).
-   - **Other / PD-(L)1-refractory ($J=3$):** **OR 1.03 (95% CrI `0.49–2.14`)**, **$\Pr(\mathrm{OR} > 1) = 52.8\%$** (indistinguishable from null).
-   - **Subgroup interaction shift ($\beta$):** **$\Pr(\beta > 0) = 94.5\%$** (**17:1 posterior odds** that ICI-naive NSCLC experiences stronger systemic potentiation than refractory/other cohorts). While post-hoc and based on $J=2$ vs. $J=3$, this aligns biologically with intact T-cell priming prior to acquired checkpoint resistance.
-4. **Leave-One-Study-Out Sensitivity (Figure 3):**
-   Across all five exact leave-one-out refits, the posterior probability of positive systemic interaction stays consistently above 73%—even when either of the two strongest NSCLC trials is removed—confirming the signal is not solely a single-study artifact, though precision depends heavily on `MDACC` and `PEMBRO-RT`:
+1. **Modest Positive Direction With Substantial Uncertainty & ROPE Overlap (Figure 1):**
+   The primary RE posterior yields **OR `{python} M['prim_or']` (95% CrI `{python} M['prim_or_cri']`)**, population-mean Bliss-Hazard $I_{\mathrm{Bliss}} =$ **`{python} M['prim_bh']` (`{python} M['prim_bh_cri']`)**, and standardized ARD **`{python} M['prim_ard']` (`{python} M['prim_ard_cri']`)**. The posterior probability of any positive direction is **`{python} M['prim_pr_gt1']`** (identical on Logit, Bliss-Hazard, and ARD when $h_{\mathrm{RT}}=0$, roughly corresponding to a one-sided $p \approx 0.10$), while the probability of exceeding a minimally meaningful threshold ($\mathrm{OR} > 1.25$) is **`{python} M['prim_pr_gt_rope']`**, with **`{python} M['prim_pr_in_rope']`** of posterior mass inside the ROPE (`0.80–1.25`) and **`{python} M['prim_pr_lt_rope']`** below `0.80`.
+2. **Prior Sensitivity & Wide Predictive Uncertainty:**
+   With $J=5$, the heterogeneity estimate ($\tau =$ `{python} M['prim_tau']`, 95% CrI `{python} M['prim_tau_cri']`) is visibly prior-sensitive across `HalfNormal(0.50)`, `HalfCauchy(0.50)`, and empirical `LogNormal(-1.2, 0.7)` (Table above). Across all RE priors, the 95% future-trial predictive interval spans well below and above `1.0` (`{python} M['prim_pred_cri']`, $\Pr(\mathrm{OR}_{\mathrm{new}} > 1) =$ `{python} M['prim_pred_pr_gt1']`), reflecting substantial trial-to-trial variability.
+3. **Fragility Under Leave-One-Study-Out Refitting (Figure 3):**
+   Exact LOSO refits confirm that the pooled signal depends heavily on `MDACC` and `PEMBRO-RT`:
 
 ```{python}
 #| echo: false
-df1_loso = df1.iloc[5:]
+df1_loso = df1.iloc[9:]
 tbl_loso = pd.DataFrame({
     "Leave-One-Study-Out Refit": df1_loso["model"],
-    "Pooled OR (95% CrI)": [f"{r.OR_med:.2f} ({r.OR_lo95:.2f}–{r.OR_hi95:.2f})" for r in df1_loso.itertuples()],
-    "Pr(OR > 1)": [f"{r.P_OR_gt1*100:.1f}%" for r in df1_loso.itertuples()],
-    "95% Predictive Int": [f"{r.Pred95_lo:.2f}–{r.Pred95_hi:.2f}" for r in df1_loso.itertuples()],
-    "τ (med)": [f"{r.tau_med:.2f}" for r in df1_loso.itertuples()],
+    "OR (95% CrI)": [f"{r.OR_med:.2f} ({r.OR_lo95:.2f}–{r.OR_hi95:.2f})" for r in df1_loso.itertuples()],
+    "Pr(>1)": [f"{r.P_OR_gt1*100:.1f}%" for r in df1_loso.itertuples()],
+    "Pr(>1.25)": [f"{r.P_gt_ROPE*100:.1f}%" for r in df1_loso.itertuples()],
+    "95% Pred Int": [f"{r.Pred95_lo:.2f}–{r.Pred95_hi:.2f}" for r in df1_loso.itertuples()],
 })
 Markdown(tbl_loso.to_markdown(index=False))
 ```
+
+   Omitting `MDACC` drops the pooled OR to **`{python} M['loso_mdacc_or']` (`{python} M['loso_mdacc_cri']`, $\Pr(>1) =$ `{python} M['loso_mdacc_pr']`)**, and omitting `PEMBRO-RT` drops it to **`{python} M['loso_pembro_or']` (`{python} M['loso_pembro_cri']`, $\Pr(>1) =$ `{python} M['loso_pembro_pr']`)**.
+4. **Exploratory Post-Hoc Subgroup & Stress Test (Figures 2 & 4):**
+   Separating the two positive ICI-naive NSCLC trials (`OR` `{python} M['expl_nsclc_or']`, CrI `{python} M['expl_nsclc_cri']`, $\Pr =$ `{python} M['expl_nsclc_pr']`) from the remaining three trials (`OR` `{python} M['expl_oth_or']`, CrI `{python} M['expl_oth_cri']`, $\Pr =$ `{python} M['expl_oth_pr']`; contrast $\Pr(\beta > 0) =$ `{python} M['expl_beta_pr']`) is **post hoc** and fully confounded with tumor type and prior ICI resistance. Under the Bliss-Hazard stress test (Figure 4), assuming a `2%` out-of-field RT-alone response reduces $I_{\mathrm{Bliss}}$ to `{python} M['prim_bh2_med']` ($\Pr =$ `{python} M['prim_bh2_pr']`), and assuming `5%` reduces it to `{python} M['prim_bh5_med']` ($\Pr =$ `{python} M['prim_bh5_pr']`).
 
 ---
 
 ## Secondary Analysis 1: Early ER+/HER2− Breast Cancer (3-RCT Cross-Trial DiD)
 
-We paired `Neo-CheckRay` (neoadjuvant anthracycline/taxane chemotherapy + `8 Gy × 3` focal iSBRT ± durvalumab) against two contemporary Phase III trials of the same chemotherapy backbone ± anti-PD-1 **without RT** (`CheckMate 7FL` and `KEYNOTE-756`) on pathological complete response (pCR). Because all three trials internally randomize ICI, additive trial-level baseline shifts cancel cleanly in Difference-in-Differences.
+We compared the ICI add-on effect in `Neo-CheckRay` (NACT + `8 Gy × 3` iSBRT ± durvalumab) against `CheckMate 7FL` and `KEYNOTE-756` (NACT ± anti-PD-1 without RT) on pCR across **all three scales (Bliss-Hazard, ARD, and Logit)**, comparing Fixed-Effect ($\tau = 0$) against Random-Effects specifications that explicitly propagate cross-trial heterogeneity onto **every** scale.
 
 ```{python}
 #| echo: false
-import pandas as pd
-from IPython.display import Markdown
-
-df2 = pd.read_csv("data/table2_breast_multiscale_did.csv")
 tbl2 = pd.DataFrame({
-    "Specification": df2["spec"].str.replace(" | ", " — ", regex=False),
+    "Specification": df2["spec"],
     "Bliss-H (95% CrI)": [f"{r.I_BlissH_med:+.3f} ({r.I_BlissH_lo95:+.2f} to {r.I_BlissH_hi95:+.2f})" for r in df2.itertuples()],
-    "Excess over Bliss": [f"{r.ExBliss_pp_med:+.1f} pp" for r in df2.itertuples()],
-    "Pr(Bliss > 0)": [f"{r.P_BlissH_gt0*100:.1f}%" for r in df2.itertuples()],
+    "Pr(Bliss>0)": [f"{r.P_BlissH_gt0*100:.1f}%" for r in df2.itertuples()],
+    "ARD Int (95% CrI)": [f"{r.I_ARD_pp_med:+.1f} ({r.I_ARD_pp_lo95:+.1f} to {r.I_ARD_pp_hi95:+.1f}) pp" for r in df2.itertuples()],
+    "Pr(ARD>0)": [f"{r.P_ARD_gt0*100:.1f}%" for r in df2.itertuples()],
     "Logit OR (95% CrI)": [f"{r.OR_did_med:.2f} ({r.OR_did_lo95:.2f}–{r.OR_did_hi95:.2f})" for r in df2.itertuples()],
-    "Pr(OR > 1)": [f"{r.P_Logit_gt0*100:.1f}%" for r in df2.itertuples()],
+    "Pr(OR>1)": [f"{r.P_Logit_gt0*100:.1f}%" for r in df2.itertuples()],
 })
 Markdown(tbl2.to_markdown(index=False))
 ```
@@ -161,29 +179,18 @@ Markdown(tbl2.to_markdown(index=False))
 
 :::
 
-### Full Bayesian & Scale Interpretation
-
-1. **Decisively High Posterior Probability of Interaction in Immune-Cold (PD-L1-Negative) Tumors (Figure 5):**
-   In the PD-L1-negative subgroup, moving to the **Bliss-Hazard scale ($H = -\log(1 - p)$)** reveals remarkable concordance between the two independent Phase III no-RT benchmarks:
-   - `CheckMate 7FL` (`10.7% → 14.2%`, no RT): $h_{\mathrm{ICI}} = +0.040$
-   - `KEYNOTE-756 CPS<1` (`2.6% → 7.2%`, no RT): $h_{\mathrm{ICI}} = +0.048$
-   - `Neo-CheckRay` Arm 2 (`3.4% → 28.1%`, +`8 Gy × 3` iSBRT): $h_{\mathrm{ICI}} = +0.295$
-   
-   The resulting posterior probability of positive Bliss-Hazard interaction is **98.8% (`82:1` posterior odds)** for single-ICI Arm 2 (**$I_{\mathrm{Bliss}} = +0.239$**, 95% CrI `+0.034 to +0.514`; **excess-over-Bliss `+19.4 pp`**) and **99.6% (`250:1` posterior odds)** for Arms 2+3 pooled (**`+0.251`**, 95% CrI `+0.070 to +0.451`; **`+20.3 pp`**). Crucially, this high posterior probability is **virtually invariant to which Phase III benchmark is used**: **`98.7%`** (`+0.247`) versus `CheckMate 7FL` alone and **`98.9%`** (`+0.235`) versus `KEYNOTE-756` alone.
-2. **Concordant High Probability on the Logit Scale — With Honest Cross-Trial Uncertainty (Figure 6):**
-   On the Logit OR scale, posterior probabilities remain high across all PD-L1-negative specifications: **$\Pr(\mathrm{OR}_{\mathrm{int}} > 1) = 93.8\%$** (`15:1` odds, 3-RCT RE 0.35 Arm 2, **OR 3.11**), **`94.2%`** (Arms 2+3, **OR 3.41**), **`96.6%`** (`vs CheckMate 7FL`, **OR 3.98**), and **`85.4%`** (`vs KEYNOTE-756`, **OR 2.39**). Even under a skeptical cross-trial heterogeneity prior (`RE 0.75`), **$\Pr(\mathrm{OR}_{\mathrm{int}} > 1)$ stays above 90.6%**. The wider Logit credible intervals reflect two transparent factors: (a) small-sample variance from `1/29` events in `Neo-CheckRay`'s PD-L1-negative control arm, and (b) structural prior separation of $\theta_{\mathrm{logit}}$ from $\tau_{\mathrm{trial}} z_{\mathrm{RT}}$ with a single RT trial (accounting for PD-L1 assay differences across `SP263`, `SP142`, and `22C3`).
-3. **Biological Contrast With ITT (`Pr = 64.1%` Bliss / `59.7%` Logit):**
-   Overall ITT breast cancer shows only weak posterior evidence of interaction (`+3.0 pp`, **OR 1.14**), which makes strong mechanistic sense: PD-L1-positive tumors already achieve substantial ICI benefit without radiation, whereas focal `8 Gy × 3` priming specifically converts immune-cold PD-L1-negative tumors into ICI responders.
+### Interpretation & Cross-Trial Confounding Limits
+- **Overall ITT:** Shows no meaningful interaction on any scale (Bliss-Hazard `{python} M['br_itt_bh']`, $\Pr =$ `{python} M['br_itt_bh_pr']`; ARD `{python} M['br_itt_ard']`; Logit OR `{python} M['br_itt_or']`, CrI `{python} M['br_itt_or_cri']`).
+- **Exploratory PD-L1-Negative Subgroup (`1/29` Control Events):** Under a zero-heterogeneity Fixed-Effect model (`tau=0`), all three scales show high directional posterior probabilities (Bliss-Hazard `{python} M['br_nfe_bh']`, $\Pr =$ `{python} M['br_nfe_bh_pr']`; ARD `{python} M['br_nfe_ard']`, $\Pr =$ `{python} M['br_nfe_ard_pr']`). Once cross-trial heterogeneity is propagated (`RE 0.35`), intervals widen honestly across **all three scales**: Bliss-Hazard `{python} M['br_nre3_bh']` (`{python} M['br_nre3_bh_cri']`, $\Pr =$ `{python} M['br_nre3_bh_pr']`), ARD `{python} M['br_nre3_ard']` (`{python} M['br_nre3_ard_cri']`, $\Pr =$ `{python} M['br_nre3_ard_pr']`), and Logit OR `{python} M['br_nre3_or']` (`{python} M['br_nre3_or_cri']`, $\Pr =$ `{python} M['br_nre3_or_pr']`; under skeptical `RE 0.75`, Logit OR `{python} M['br_nre7_or']`, $\Pr =$ `{python} M['br_nre7_or_pr']`, Bliss $\Pr =$ `{python} M['br_nre7_bh_pr']`).
+- **Unresolved Confounding:** Cross-trial differencing removes additive baseline offsets, **not** differences in effect modifiers—including three non-interchangeable PD-L1 assays (`SP263`, `SP142`, `22C3`), tumor grade/stage mix, chemotherapy schedules, and single-trial confounding (with one RT trial, RT cannot be separated from trial identity). Moreover, contrasting PD-L1− against ITT is partly mechanical because ITT includes PD-L1− patients; a formal 3-way $\text{PD-L1} \times \text{RT} \times \text{ICI}$ interaction is not estimated here.
 
 ---
 
-## Secondary Analyses 2 & 3: Local Irradiated-Target Bounded Sensitivities
-
-When an irradiated primary tumor is evaluated for pathologic or complete response, RT carries direct cytotoxic activity ($\beta_{\mathrm{RT}} > 0$). Rather than imputing a single assumed counterfactual cell, we pair **exact within-trial randomized posteriors** with **bounded sensitivity lineribbons** across the unobserved counterfactual rate.
+## Secondary Analyses 2 & 3: Local Irradiated-Target Contrasts & Conditional Bounds
 
 ::: {.panel-tabset}
 
-### Rectal Contrasts (Fig 7)
+### Rectal Contrasts & ROR (Fig 7)
 ![](figures/fig07_rectal_observed_contrasts.png)
 
 ### Rectal Bliss Bound (Fig 8)
@@ -197,21 +204,14 @@ When an irradiated primary tumor is evaluated for pathologic or complete respons
 
 :::
 
-### Full Bayesian Interpretation of Local-Target Systems
-
-1. **Operable NSCLC (`Altorki` vs. `MISSILE-NSCLC`, Figure 10):**
-   `Altorki` (`8 Gy × 3` priming SBRT + durvalumab, $\mathrm{BED}_{10} = 43.2$ Gy, surgery at 5.3 weeks) raised MPR from `2/30` (`6.7%`) to `16/30` (`53.3%`) and pCR from `0/30` to `8/30` (`26.7%`). Evaluated on the **Bliss-Hazard scale** (strictly valid at $p_{00} = 0$ where Logit is singular) and bounded above by `MISSILE-NSCLC`'s pure ablative SABR ceiling (`54–60 Gy`, $\mathrm{BED}_{10} > 100$ Gy, 10 weeks; `63%` MPR, zero ICI):
-   - **MPR shows $>95\%$ posterior probability of positive Bliss-Hazard interaction** for every plausible sub-ablative `8 Gy × 3` monotherapy rate below **`~30%`** (and **$>99\%$** if $p_{10} \le 15\%$; median synergy persists all the way up to `49%` monotherapy MPR).
-   - **pCR shows $>95\%$ posterior probability of positive Bliss-Hazard interaction** for $p_{10} \lesssim 13\%$ (median crossing `~26%`).
-2. **pMMR Rectal Cancer — Fractionation Divergence & Additivity vs. Synergy (Figures 7–9):**
-   - **Observed Within-Trial Contrasts (Figure 7):** Adding PD-1 blockade to **hypofractionated `5×5 Gy` SCRT + consolidation CAPOX** carries a **100% posterior probability of benefit** across two independent RCTs: `STELLAR II` ($N=580$, Total CR **OR 2.94 [`2.10–4.19`]**, Surgical pCR **OR 2.97 [`1.97–4.46`]**) and `SPRING-01` ($N=98$, Surgical pCR **OR 2.94 [`1.34–6.76`]**). Likewise, `TORCH-iTNT` shows **100% posterior probability** that adding `5×5 Gy` SCRT to CAPOX + PD-1 improves Total CR (**OR 2.70 [`1.40–5.24`]**; Surgical pCR **OR 1.62**, $\Pr = 89\%$). In sharp contrast, **long-course `50.4 Gy` concurrent LCRT** (`NRG-GI002`, **OR 1.11 [`0.55–2.35`]**, $\Pr = 62\%$) shows little evidence of ICI add-on efficacy.
-   - **Matched Surgical-pCR Bounded Sensitivity (Figures 8–9):** Matching `STELLAR II` ($p_{10}$) and `TORCH-iTNT` ($p_{01}$) strictly on **surgical pCR** (avoiding Watch-and-Wait cCR mismatch) shows that whether the large combined surgical pCR represents *independent Bliss additivity* or *super-additive interaction* depends on the unobserved chemo-alone surgical pCR $p_{00}$: at the Chinese LARC `FOWARC` reference ($6.6\%$), $I_{\mathrm{Bliss}} \approx 0.00$ ($\Pr > 0 \approx 50\%$, pure Bliss additivity; native Logit $\theta_{\mathrm{logit}} \approx -0.8$ due to multiplicative odds inflation), whereas at higher baseline chemo-alone rates ($p_{00} = 12\%\text{–}17\%$), the posterior probability of positive Bliss-Hazard synergy rises to `70%–85%`.
+- **pMMR Rectal Cancer (Figures 7–9):** Within-trial contrasts show substantial pCR/CR gains when adding PD-1 to `5×5 Gy` SCRT + CAPOX (`STELLAR II` pCR **OR `{python} M['rect_st2_pcr_or']`**; `SPRING-01` **OR `{python} M['rect_sp1_pcr_or']`**) and when adding SCRT to CAPOX + PD-1 (`TORCH-iTNT` Total CR **OR `{python} M['rect_tor_cr_or']`**, Surgical pCR **OR `{python} M['rect_tor_pcr_or']`**), whereas `NRG-GI002` (`50.4 Gy` concurrent LCRT ± pembrolizumab) showed **OR `{python} M['rect_nrg_pcr_or']`** ($\Pr(>1) =$ `{python} M['rect_nrg_pr']`). A formal exploratory cross-trial contrast between `STELLAR II` and `NRG-GI002` gives a **Ratio of ORs of `{python} M['rect_ror_st2_nrg']`** ($\Pr > 1 =$ `{python} M['rect_ror_pr']`)—note that this contrast is confounded by trial era, PD-1 agent, sequencing (consolidation vs. concurrent), and patient population, and does not isolate fractionation alone. On endpoint-matched **surgical pCR** at the `FOWARC` chemo-alone reference (`6.6%`), conditional interaction is essentially zero on Bliss-Hazard (`{python} M['rect_fowarc_bh']`), slightly negative on ARD (`{python} M['rect_fowarc_ard']`), and negative on Logit (`{python} M['rect_fowarc_logit']`), indicating consistency with additivity rather than proven synergy.
+- **Operable NSCLC (`Altorki`, Figure 10):** Conditional on an unobserved `8 Gy × 3` monotherapy rate $p_{10}$, the 95% CrI for `Altorki` MPR stays strictly above Bliss independence for $p_{10} \le$ **`{python} M['alt_mpr_p95']`** (median crossing at **`{python} M['alt_mpr_cross']`**), and pCR stays above zero for $p_{10} \le$ **`{python} M['alt_pcr_p95']`** (median crossing at **`{python} M['alt_pcr_cross']`**). These curves are strictly **conditional sensitivity bounds**, not direct evidence of interaction, because `8 Gy × 3` monotherapy MPR is unobserved and `MISSILE-NSCLC` (`63%` MPR) used ablative `54–60 Gy` at 10 weeks.
 
 ---
 
-## Bayesian Workflow & MCMC Convergence Diagnostics
+## Bayesian Workflow & MCMC Diagnostics
 
-All hierarchical models were fit via non-centered NUTS in PyMC v5 (4 chains × 1,500 warmup + 1,500 post-warmup draws, `target_accept = 0.98`). Every workflow requirement—prior predictive validation, posterior predictive checks, discrete calibration, leave-one-out diagnostics, and Hamiltonian geometry—is audited below.
+The diagnostics below verify that the PyMC v5 NUTS sampler accurately explored the primary posterior (divergences = `{python} M['diag_div']`, $\max \hat{R} =$ `{python} M['diag_rhat']`, $\min\text{Bulk ESS} =$ `{python} M['diag_bess']`, $\min\text{Tail ESS} =$ `{python} M['diag_tess']`, $\max\text{MCSE/SD} =$ `{python} M['diag_mcsesd']`, E-BFMI range `{python} M['diag_bfmi_range']`). Good sampler diagnostics confirm numerical accuracy of the fitted model; they **do not** validate exchangeability, study selection, or external-control assumptions. Note also that with study-specific baselines $\alpha_j$ across two arms per trial, in-sample PPCs and PITs naturally fit control arms closely, and study-level PSIS-LOO Pareto $\hat{k} > 0.7$ is expected due to unmarginalized $\alpha_j$ (making exact LOSO refitting in Figure 3 the appropriate check).
 
 ::: {.panel-tabset}
 
@@ -241,20 +241,10 @@ All hierarchical models were fit via non-centered NUTS in PyMC v5 (4 chains × 1
 
 :::
 
-### Technical Walkthrough of Workflow & Convergence Diagnostics
-
-- **Prior Predictive Validation (Figure 11):** Boundary-reflected KDE on $[0, 1]$ verifies that $\alpha_j \sim \mathcal{N}(0, 1.5)$ generates a smooth, nearly uniform probability-scale prior with zero boundary pile-up, confirming that the 10 observed RCT arms—not the prior—drive the posterior.
-- **In-Sample PPC & Discrete Randomized PIT Calibration (Figures 12–13):** All 10 observed arm rates fall comfortably inside their 50%–95% predictive intervals (`mid-p` Bayesian $p_B$ range `0.34–0.71`), ruling out arm-level misfit or unmodeled overdispersion. Because study-specific baselines $\alpha_j$ fit control arms tightly in-sample, the randomized PIT ECDF-difference curve (Czado et al. 2009; ribbon denotes 250 discrete tie-break draws, not posterior CrI) stays well inside the 95% Kolmogorov-Smirnov uniformity reference band.
-- **Study-Level PSIS-LOO Pareto $\hat{k}$ (Figure 14):** Leaving out an entire study removes all data informing its unmarginalized baseline $\alpha_j$, structurally driving study-level Pareto $\hat{k} > 0.7$ (Merkle et al. 2019). Rather than citing unreliable PSIS-LOO ELPDs, leave-one-study-out robustness is verified via **exact MCMC refitting** (Figure 3).
-- **Hamiltonian Geometry & Sampler Convergence (Figures 15–18):** All four chains mix uniformly inside the 95% pointwise rank-normalized band (`trankplot`, Figure 15; ~4 excursions across 80 points expected by chance), show stationary traceplots for $\mu$ and $\tau$ with **zero divergences** (Figure 16), exhibit cleanly overlapping per-chain centered marginal ($\pi_E$) and transition ($\pi_{\Delta E}$) Hamiltonian energy densities with **$\mathrm{E\text{-}BFMI} = 0.87\text{–}0.94 \gg 0.30$** (Figure 17), and pass every Vehtari et al. (2021) criterion across all 12 parameters ($\max \hat{R} = 1.002$, $\min\text{Bulk ESS} = 1{,}645$, $\min\text{Tail ESS} = 1{,}668$, $\max\text{MCSE/SD} = 0.023$; Figure 18).
-
 ---
 
-## Integrated Clinical Synthesis & Methodological Boundaries
+## Synthesis and Open Questions
 
-Taken together, the posterior distributions point to a **coherent, biologically grounded interaction signature**: **high posterior probabilities of positive RT × ICI interaction emerge specifically with short-course hypofractionated priming RT (`8 Gy × 3` or `5 Gy × 5`)**—spanning systemic non-irradiated response (`90%–96%` overall; `97.3%` in ICI-naive NSCLC), immune-cold PD-L1-negative ER+/HER2− breast cancer (`98.8%–99.6%` Bliss-Hazard; `93.8%–96.6%` Logit), and operable early NSCLC (`>95%` Bliss-Hazard MPR under realistic monotherapy bounds)—whereas **conventional multi-week `50–70 Gy` elective-nodal concurrent chemoradiation** (`NRG-GI002`, `JAVELIN HN100`, `KEYNOTE-412`, `CALLA`) fails to reproduce this potentiation.
-
-### Methodological Boundaries
-1. **No 4-arm $2\times 2$ factorial RCT exists:** Local-target interaction inferences rely on cross-trial DiD (`Neo-CheckRay` vs. `CheckMate 7FL`/`KEYNOTE-756`) or bounded counterfactual sweeps (`STELLAR II`/`TORCH-iTNT`, `Altorki`), and require prospective factorial or biomarker-stratified confirmation.
-2. **Binary response vs. long-term survival:** High posterior probabilities of pathologic or radiologic interaction do not automatically guarantee survival gains; Phase III unresected Stage I–II NSCLC SBRT ± ICI trials (`KEYNOTE-867`, `SWOG S1914`) did not improve event-free or overall survival despite Phase II signals (`I-SABR`, `Altorki`), emphasizing the importance of mature survival endpoints (`STELLAR II` DFS and `TORCH-iTNT` regrowth rates remain pending).
-3. **Context heterogeneity & exploratory subgroups:** Both the ICI-naive NSCLC abscopal split ($J=2$ vs. $J=3$) and the PD-L1-negative `Neo-CheckRay` subgroup (`1/29` control events across `SP263`/`SP142`/`22C3` assays) are exploratory and exhibit wide credible/predictive intervals alongside their high directional posterior probabilities.
+1. **Modest, Fragile Systemic Signal:** Across five small comparative Phase II trials of focal RT added to ICI, pooled posterior estimates favor a modest add-on benefit (`OR` `{python} M['prim_or']`, $\Pr(>1) =$ `{python} M['prim_pr_gt1']`, $\Pr(>1.25) =$ `{python} M['prim_pr_gt_rope']`), but wide credible and predictive intervals (`{python} M['prim_pred_cri']`) and sensitivity to omitting `MDACC` or `PEMBRO-RT` argue against a reliable pan-tumor abscopal effect.
+2. **Discordance Between Phase II Response Signals and Phase III Survival Trials:** Encouraging response signals in specific Phase II settings (`PEMBRO-RT`/`MDACC` in ICI-naive NSCLC, `Neo-CheckRay` PD-L1− breast cancer, `Altorki` resectable NSCLC) and `5×5 Gy` SCRT rectal trials (`STELLAR II`, `SPRING-01`) must be weighed directly against **negative Phase III survival trials** of both SBRT + ICI (`KEYNOTE-867`, `SWOG S1914`) and concurrent CRT + ICI (`JAVELIN HN100`, `KEYNOTE-412`, `CALLA`).
+3. **Need for Prospective Design:** Disentangling true biological RT × ICI interaction from trial-level confounding, PD-L1 assay differences, and monotherapy efficacy requires biomarker-stratified randomized trials with survival endpoints—and, where ethically feasible, multi-arm designs capable of directly estimating main effects alongside combinations.
