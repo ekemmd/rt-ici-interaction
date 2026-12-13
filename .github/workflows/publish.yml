@@ -1,4 +1,4 @@
-name: Run Stan Analysis & Deploy Quarto Site
+name: Run Stan + PyMC (nutpie) & Deploy Quarto Site
 
 on:
   push:
@@ -24,32 +24,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11 (with pip cache)
+      - name: Set up Python 3.12 (with pip cache)
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           cache: "pip"
           cache-dependency-path: requirements.txt
 
-      - name: Install Python dependencies
+      - name: Install Python, PyMC, Stan (BridgeStan) & nutpie
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Cache CmdStan binary
-        id: cache-cmdstan
+      - name: Cache BridgeStan C++ headers
         uses: actions/cache@v4
         with:
-          path: ~/.cmdstan
-          key: cmdstan-${{ runner.os }}-v1
+          path: ~/.bridgestan
+          key: bridgestan-${{ runner.os }}-v1
 
-      - name: Install CmdStan (first run only; cached afterward)
-        if: steps.cache-cmdstan.outputs.cache-hit != 'true'
-        run: python -c "import cmdstanpy; cmdstanpy.install_cmdstan(cores=4)"
-
-      - name: Run full Stan Bayesian pipeline
+      - name: Run full Stan + PyMC (nutpie) Bayesian pipeline
         env:
           CI: "true"
+          TBB_CXX_TYPE: "gcc"
         run: python analysis.py
 
       - name: Set up Quarto
