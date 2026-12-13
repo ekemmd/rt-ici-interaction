@@ -26,7 +26,7 @@ import os
 import platform
 import sys
 import zipfile
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional, Tuple
 
 import matplotlib
 if os.environ.get("CI") or not os.environ.get("DISPLAY"):
@@ -39,7 +39,7 @@ import pandas as pd
 import pymc as pm
 import scipy
 import xarray as xr
-from scipy.stats import binom, chi2, fisher_exact, gaussian_kde, kstest, norm, rankdata
+from scipy.stats import chi2, fisher_exact, gaussian_kde, kstest, norm
 
 plt.rcParams.update({
     "figure.facecolor": "white",
@@ -88,14 +88,6 @@ def sigmoid_np(x: np.ndarray) -> np.ndarray:
 
 def bliss_hazard_np(p: np.ndarray) -> np.ndarray:
     return -np.log(np.clip(1.0 - p, 1e-9, 1.0))
-
-
-def reflected_kde_01(draws: np.ndarray, grid: np.ndarray, bw_adjust: float = 1.15) -> np.ndarray:
-    arr = np.clip(np.asarray(draws, dtype=float).ravel(), 0.0, 1.0)
-    reflected = np.concatenate([-arr, arr, 2.0 - arr])
-    kd = gaussian_kde(reflected)
-    kd.set_bandwidth(kd.factor * bw_adjust)
-    return 3.0 * kd(grid)
 
 
 def add_header(fig, title: str, subtitle: str):
@@ -171,6 +163,15 @@ def diag_metrics(idata: az.InferenceData) -> dict:
     }
 
 
+def diag_str(idata: az.InferenceData) -> str:
+    d = diag_metrics(idata)
+    return (
+        f"div={d['div']} | max R-hat={d['rhat']:.3f} | "
+        f"min Bulk ESS={d['bess']:.0f} | min Tail ESS={d['tess']:.0f} | "
+        f"min E-BFMI={d['bfmi']:.2f}"
+    )
+
+
 def make_arm_loo_idata(idata: az.InferenceData) -> az.InferenceData:
     ll0 = idata.log_likelihood["k0_obs"].values
     ll1 = idata.log_likelihood["k1_obs"].values
@@ -183,6 +184,25 @@ def savage_dickey_bf10(post_draws: np.ndarray, prior_mu: float, prior_sd: float,
     kd = gaussian_kde(np.asarray(post_draws, dtype=float).ravel())
     post_d0 = float(kd(null_val)[0])
     return float(prior_d0 / max(post_d0, 1e-12))
+
+
+def sample_unpooled_pairs(
+    names: List[str], k0: np.ndarray, n0: np.ndarray, k1: np.ndarray, n1: np.ndarray
+) -> Tuple[pd.DataFrame, dict]:
+    rng = np.random.default_rng(SEED)
+    rows, or_map = [], {}
+    for nm, a, b, c, d in zip(names, k0, n0, k1, n1):
+        p0 = rng.beta(int(a) + 0.5, int(b - a) + 0.5, size=S_EXACT)
+        p1 = rng.beta(int(c) + 0.5, int(d - c) + 0.5, size=S_EXACT)
+        or_d = np.exp(logit_np(p1) - logit_np(p0))
+        or_map[nm] = or_d
+        lo, med, hi = np.percentile(or_d, [2.5, 50, 97.5])
+        rows.append({
+            "study": nm, "ctrl": f"{int(a)}/{int(b)}", "combo": f"{int(c)}/{int(d)}",
+            "OR_med": float(med), "OR_lo95": float(lo), "OR_hi95": float(hi),
+            "P_gt1": float(np.mean(or_d > 1.0)),
+        })
+    return pd.DataFrame(rows), or_map
 
 
 # ==============================================================================
@@ -199,14 +219,12 @@ def load_and_verify_master_csv() -> pd.DataFrame:
         assert len(sub) == 1, f"Expected 1 row for {(mod, trial, ck)}, found {len(sub)}"
         return int(sub.iloc[0]["k"]), int(sub.iloc[0]["n"])
 
-    # Verify Neo-CheckRay exact subgroup summation (N = 147 = 91 + 56)
     for ck in ("10", "11", "11d"):
         k_itt, n_itt = get_kn("Breast_ITT", "Neo-CheckRay", ck)
         k_neg, n_neg = get_kn("Breast_PDL1neg", "Neo-CheckRay", ck)
         k_pos, n_pos = get_kn("Breast_PDL1pos", "Neo-CheckRay", ck)
         assert k_itt == k_neg + k_pos and n_itt == n_neg + n_pos
 
-    # Verify pooled 7FL + 756 PD-L1- validation counts (20/304 & 33/308)
     k00_7fl, n00_7fl = get_kn("Breast_PDL1neg", "CheckMate_7FL", "00")
     k00_756, n00_756 = get_kn("Breast_PDL1neg", "KEYNOTE-756", "00")
     k01_7fl, n01_7fl = get_kn("Breast_PDL1neg", "CheckMate_7FL", "01")
@@ -214,13 +232,11 @@ def load_and_verify_master_csv() -> pd.DataFrame:
     assert k00_7fl + k00_756 == 20 and n00_7fl + n00_756 == 304
     assert k01_7fl + k01_756 == 33 and n01_7fl + n01_756 == 308
 
-    # Verify Theelen pooled totals (15/76 & 30/72)
     th_01 = df[(df["module"] == "NSCLC_PDL1_Theelen") & (df["cell_key"] == "01")]
     th_11 = df[(df["module"] == "NSCLC_PDL1_Theelen") & (df["cell_key"] == "11")]
     assert int(th_01["k"].sum()) == 15 and int(th_01["n"].sum()) == 76
     assert int(th_11["k"].sum()) == 30 and int(th_11["n"].sum()) == 72
 
-    # Verify CHEERS (11/51 vs 12/45) & FOWARC (10/152)
     assert get_kn("Primary_Abscopal", "CHEERS", "01") == (11, 51)
     assert get_kn("Primary_Abscopal", "CHEERS", "11") == (12, 45)
     assert get_kn("Rectal_Hist_Ext", "FOWARC", "00") == (10, 152)
@@ -287,14 +303,12 @@ def fit_abscopal_meta(
         mu = pm.Normal("mu", mu_prior[0], mu_prior[1])
 
         if covariate is not None:
-            # Req #8: Hierarchical shrinkage prior on subgroup interaction
             sig_sub = pm.HalfNormal("sig_sub", shrink_sub_sd)
             beta = pm.Deterministic("beta", sig_sub * pm.Normal("z_beta", 0.0, 1.0))
             lin = mu + beta * np.asarray(covariate, dtype=float)
             pm.Deterministic("mu_x0", mu)
             pm.Deterministic("mu_x1", mu + beta)
         elif egger_se:
-            # Req #15: Bayesian precision-regressed small-study / selection sensitivity
             se_obs = np.sqrt(1.0 / (k1 + 0.5) + 1.0 / (n1 - k1 + 0.5) + 1.0 / (k0 + 0.5) + 1.0 / (n0 - k0 + 0.5))
             se_c = se_obs - se_obs.min()
             beta_se = pm.Normal("beta_se", 0.0, 1.5)
@@ -310,7 +324,6 @@ def fit_abscopal_meta(
             elif tau_prior == "halfcauchy":
                 tau = pm.HalfCauchy("tau", tau_scale)
             elif tau_prior == "turner":
-                # Empirical Turner/Rhodes log-normal prior for pharmacological/semi-objective binary outcomes
                 tau = pm.LogNormal("tau", -1.25, 0.70)
             else:
                 raise ValueError(tau_prior)
@@ -374,7 +387,7 @@ def summarize_abscopal_row(
         ard_lo, ard_med, ard_hi = np.percentile(ard, [2.5, 50, 97.5])
         bf10 = np.nan
 
-    row = {
+    return {
         "spec": label, "J": idata.posterior.sizes["study"],
         "OR_med": float(med), "OR_lo66": float(lo66), "OR_hi66": float(hi66),
         "OR_lo95": float(lo95), "OR_hi95": float(hi95),
@@ -391,7 +404,6 @@ def summarize_abscopal_row(
         "arm_elpd_loo": float(arm_loo.elpd_loo), "arm_pk_gt07": int((np.asarray(arm_loo.pareto_k) > 0.7).sum()),
         "diag": diag_str(idata),
     }
-    return row
 
 
 # ==============================================================================
@@ -429,7 +441,6 @@ def run_theelen_pdl1_module(df: pd.DataFrame) -> dict:
             "P_OR_gt125": float(np.mean(or_d > 1.25)),
         })
 
-    # Unknown PD-L1 stratum (1/11 vs 4/11)
     p0_u = rng.beta(1.5, 10.5, size=S_EXACT); p1_u = rng.beta(4.5, 7.5, size=S_EXACT)
     or_u = np.exp(logit_np(p1_u) - logit_np(p0_u))
     draws_map["PD-L1 Unknown (11/arm)"] = or_u
@@ -451,11 +462,9 @@ def run_theelen_pdl1_module(df: pd.DataFrame) -> dict:
     se_tr = float(1.0 / np.sqrt(np.sum(w * (x - xb) ** 2)))
     p_tr = float(2.0 * (1.0 - norm.cdf(abs(beta_tr) / se_tr)))
 
-    # Validation assertions (§7)
     assert abs(Q - 0.445) < 0.01 and abs(p_Q - 0.80) < 0.02
     assert abs(beta_tr - (-0.261)) < 0.01 and abs(se_tr - 0.484) < 0.01
 
-    # Hierarchical shrinkage ordinal interaction model (Req #8)
     with pm.Model():
         a_t = pm.Normal("a_t", -1.0, 1.5, shape=3)
         d0 = pm.Normal("d0", 0.0, 1.5)
@@ -467,7 +476,6 @@ def run_theelen_pdl1_module(df: pd.DataFrame) -> dict:
 
     b_d = id_th.posterior["b_ord"].values.ravel()
 
-    # Extreme missingness bounds (all 11/arm assigned to <1% vs all to >=50%)
     def calc_q_trend(clist):
         ys, ws = [], []
         for k0, n0, k1, n1 in clist:
@@ -536,14 +544,11 @@ def run_breast_overhaul(df: pd.DataFrame) -> dict:
     p11_n1  = rng.beta(k11_n1 + 0.5, n11_n1 - k11_n1 + 0.5, size=S_EXACT)
     p11_n2  = rng.beta(k11_n2 + 0.5, n11_n2 - k11_n2 + 0.5, size=S_EXACT)
     p11_np  = rng.beta(k11_n1 + k11_n2 + 0.5, (n11_n1 + n11_n2) - (k11_n1 + k11_n2) + 0.5, size=S_EXACT)
-    p10_p   = rng.beta(k10_p + 0.5, n10_p - k10_p + 0.5, size=S_EXACT)
-    p11_p1  = rng.beta(k11_p1 + 0.5, n11_p1 - k11_p1 + 0.5, size=S_EXACT)
     p00_itt = rng.beta(k00_itt + 0.5, n00_itt - k00_itt + 0.5, size=S_EXACT)
     p01_itt = rng.beta(k01_itt + 0.5, n01_itt - k01_itt + 0.5, size=S_EXACT)
     p10_itt = rng.beta(k10_itt + 0.5, n10_itt - k10_itt + 0.5, size=S_EXACT)
     p11_itt = rng.beta(k11_itt + 0.5, n11_itt - k11_itt + 0.5, size=S_EXACT)
 
-    # Validation target assertions (§11)
     ard_v   = ((p11_n1 - p10_n) - (p01_pl - p00_pl)) * 100.0
     bliss_v = (bliss_hazard_np(p11_n1) - bliss_hazard_np(p10_n)) - (bliss_hazard_np(p01_pl) - bliss_hazard_np(p00_pl))
     lror_v  = (logit_np(p11_n1) - logit_np(p10_n)) - (logit_np(p01_pl) - logit_np(p00_pl))
@@ -553,14 +558,12 @@ def run_breast_overhaul(df: pd.DataFrame) -> dict:
     assert abs(np.mean(ard_v > 5.0) - 0.95) < 0.03
     assert abs(np.mean(ard_v > 10.0) - 0.86) < 0.04
 
-    # §4 Falsification checks
     or_rt_imp  = np.exp(logit_np(p10_n) - logit_np(p00_pl))
     ard_rt_imp = (p10_n - p00_pl) * 100.0
     _, p_fish_noici = fisher_exact([[k10_n, n10_n - k10_n], [k10_p, n10_p - k10_p]])
     _, p_fish_sici  = fisher_exact([[k11_n1, n11_n1 - k11_n1], [k11_p1, n11_p1 - k11_p1]])
     olec_diff = (p11_n2 - p11_n1) * 100.0
 
-    # §5 Zero-mean bias saturation + Greenland signed bias + p10 clinical tipping curve
     sat_probs = {
         0.0: float(np.mean(lror_v > 0.0)),
         0.5: float(np.mean((lror_v + rng.normal(0.0, 0.5, S_EXACT)) > 0.0)),
@@ -571,17 +574,16 @@ def run_breast_overhaul(df: pd.DataFrame) -> dict:
     pr_signed_mcid = np.array([float(np.mean((lror_v - d) > np.log(1.25))) for d in delta_grid])
 
     p10_grid = np.linspace(0.02, 0.35, 67)
-    ard_tip = ((p11_n1[:, None] - p10_grid[None, :]) - (p01_pl - p00_pl)[:, None]) * 100.0
+    ard_tip  = ((p11_n1[:, None] - p10_grid[None, :]) - (p01_pl - p00_pl)[:, None]) * 100.0
     lror_tip = (logit_np(p11_n1)[:, None] - logit_np(p10_grid)[None, :]) - (logit_np(p01_pl) - logit_np(p00_pl))[:, None]
     pr_ard_tip0 = np.mean(ard_tip > 0.0, axis=0)
     pr_ard_tip5 = np.mean(ard_tip > 5.0, axis=0)
     pr_ror_tip1 = np.mean(lror_tip > 0.0, axis=0)
 
-    # §11 1/29 Event Sensitivity (k10 = 0, 1, 2, 3, 4 out of 29)
     ev_sens_rows = []
     for k_alt in (0, 1, 2, 3, 4):
-        p10_a = rng.beta(k_alt + 0.5, 29 - k_alt + 0.5, size=S_EXACT)
-        ard_a = ((p11_n1 - p10_a) - (p01_pl - p00_pl)) * 100.0
+        p10_a  = rng.beta(k_alt + 0.5, 29 - k_alt + 0.5, size=S_EXACT)
+        ard_a  = ((p11_n1 - p10_a) - (p01_pl - p00_pl)) * 100.0
         lror_a = (logit_np(p11_n1) - logit_np(p10_a)) - (logit_np(p01_pl) - logit_np(p00_pl))
         ev_sens_rows.append({
             "k10_of_29": f"{k_alt}/29 ({100*k_alt/29:.1f}%)",
@@ -593,10 +595,8 @@ def run_breast_overhaul(df: pd.DataFrame) -> dict:
     pd.DataFrame(ev_sens_rows).to_csv(ev_path, index=False)
     SAVED_FILES.append(ev_path)
 
-    # §10 Exact Normalized Power-Prior Borrowing Sweep (W in [0, 1]) on verified 7FL+756
-    w_grid = [0.0, 0.05, 0.10, 0.25, 0.50, 0.75, 1.0]
     pp_rows = []
-    for W in w_grid:
+    for W in (0.0, 0.05, 0.10, 0.25, 0.50, 0.75, 1.0):
         q00 = rng.beta(W * k00_pl + 0.5, W * (n00_pl - k00_pl) + 0.5, size=S_EXACT)
         q01 = rng.beta(W * k01_pl + 0.5, W * (n01_pl - k01_pl) + 0.5, size=S_EXACT)
         ard_w = ((p11_n1 - p10_n) - (q01 - q00)) * 100.0
@@ -614,7 +614,6 @@ def run_breast_overhaul(df: pd.DataFrame) -> dict:
     pp_df.to_csv(pp_path, index=False)
     SAVED_FILES.append(pp_path)
 
-    # Table 2 Main Summary (with Assumed tau grid: 0.0, 0.35, 0.75, 1.50 — §6)
     def build_row(lbl, a00, a01, a10, a11, tau_a):
         ard = ((a11 - a10) - (a01 - a00)) * 100.0
         bh  = (bliss_hazard_np(a11) - bliss_hazard_np(a10)) - (bliss_hazard_np(a01) - bliss_hazard_np(a00))
@@ -654,7 +653,6 @@ def run_breast_overhaul(df: pd.DataFrame) -> dict:
     t2_df.to_csv(t2_path, index=False)
     SAVED_FILES.append(t2_path)
 
-    # §9 Full 144-Specification Curve
     spec_rows = []
     for c_nm, c00, m00, c01, m01 in [("Pooled 7FL+756", k00_pl, n00_pl, k01_pl, n01_pl),
                                       ("CheckMate 7FL", k00_7fl, n00_7fl, k01_7fl, n01_7fl),
@@ -690,14 +688,13 @@ def run_breast_overhaul(df: pd.DataFrame) -> dict:
         "p_fish_noici": p_fish_noici, "p_fish_sici": p_fish_sici, "olec_diff": olec_diff,
         "sat_probs": sat_probs, "delta_grid": delta_grid, "pr_signed_gt0": pr_signed_gt0, "pr_signed_mcid": pr_signed_mcid,
         "p10_grid": p10_grid, "pr_ard_tip0": pr_ard_tip0, "pr_ard_tip5": pr_ard_tip5, "pr_ror_tip1": pr_ror_tip1,
-        "lror_sd": float(np.std(lror_v)),
     }
 
 
 # ==============================================================================
 # 6. RECTAL, ALTORKI, SURVIVAL LAYER (§12), FORKING-PATHS (§8), & SBC/RECOVERY (§13)
 # ==============================================================================
-def run_rectal_and_altorki(df: pd.DataFrame) -> Tuple[dict, dict]:
+def run_rectal_and_altorki() -> Tuple[dict, dict]:
     rng = np.random.default_rng(SEED)
 
     def bp(k0, n0, k1, n1):
@@ -712,7 +709,6 @@ def run_rectal_and_altorki(df: pd.DataFrame) -> Tuple[dict, dict]:
     ror_st2_nrg = or_st2 / or_nrg
     p11_comb = (211.0 * p11_st2 + 52.0 * p11_tor) / 263.0
 
-    # FOWARC (10/152) Power-Prior Borrowing Sweep (Req #10)
     fow_pp = []
     for W in (0.0, 0.05, 0.10, 0.25, 0.50, 0.75, 1.0):
         p00_w = rng.beta(W * 10 + 0.5, W * 142 + 0.5, size=S_EXACT)
@@ -742,8 +738,6 @@ def run_rectal_and_altorki(df: pd.DataFrame) -> Tuple[dict, dict]:
 
 
 def run_survival_layer() -> dict:
-    """Req #12: Time-to-Event Bayesian RE synthesis (Abscopal & Curative Phase III)."""
-    # Verified log-HRs & SEs: (name, group, endpoint, hr, lo, hi, ci_z)
     surv_data = [
         ("Theelen Pooled (NSCLC)", "Abscopal_PFS", "PFS", 0.67, 0.45, 0.99, 1.96),
         ("CHEERS (Basket)",        "Abscopal_PFS", "PFS", 0.95, 0.58, 1.53, 1.96),
@@ -775,7 +769,7 @@ def run_survival_layer() -> dict:
         pooled[grp] = {
             "draws": hr_d, "med": float(np.median(hr_d)),
             "lo95": float(np.percentile(hr_d, 2.5)), "hi95": float(np.percentile(hr_d, 97.5)),
-            "P_lt1": float(np.mean(hr_d < 1.0)), "P_lt085": float(np.mean(hr_d < 0.85)),
+            "P_lt1": float(np.mean(hr_d < 1.0)),
         }
     sp = os.path.join(DATA_DIR, "table4_survival_layer.csv")
     df_s.to_csv(sp, index=False)
@@ -784,7 +778,6 @@ def run_survival_layer() -> dict:
 
 
 def run_forking_paths_shrinkage(module_effects: List[Tuple[str, float, float]]) -> pd.DataFrame:
-    """Req #8: Shared hyperprior across modules quantifying multiple-comparison shrinkage."""
     names = [x[0] for x in module_effects]
     y = np.array([x[1] for x in module_effects])
     se = np.array([x[2] for x in module_effects])
@@ -813,7 +806,6 @@ def run_forking_paths_shrinkage(module_effects: List[Tuple[str, float, float]]) 
 
 
 def run_fake_data_and_sbc(n0: np.ndarray, n1: np.ndarray) -> dict:
-    """Req #13: Fake-data recovery (null mu=0 & true mu=+1.0) + SBC (20 replicates)."""
     rng = np.random.default_rng(SEED + 99)
     fake_res = {}
     for tag, mu_true, tau_true in [("Null (mu=0.0)", 0.0, 0.15), ("True Effect (mu=+1.0)", 1.0, 0.20)]:
@@ -828,10 +820,8 @@ def run_fake_data_and_sbc(n0: np.ndarray, n1: np.ndarray) -> dict:
         assert lo <= mu_true <= hi, f"Fake-data recovery failed for {tag}: {mu_true} not in [{lo}, {hi}]"
         fake_res[tag] = {"true": mu_true, "med": float(med), "lo95": float(lo), "hi95": float(hi), "draws": m_d}
 
-    # Lightweight SBC (20 prior-predictive draws of primary model)
-    R_sbc = 20
     ranks_mu, ranks_tau = [], []
-    for r in range(R_sbc):
+    for r in range(20):
         a_r = rng.normal(0.0, 1.5, size=len(n0))
         m_r = rng.normal(0.0, 1.0)
         t_r = abs(rng.normal(0.0, 0.5))
@@ -843,12 +833,11 @@ def run_fake_data_and_sbc(n0: np.ndarray, n1: np.ndarray) -> dict:
         ranks_mu.append(float(np.mean(id_r.posterior["mu"].values.ravel() < m_r)))
         ranks_tau.append(float(np.mean(id_r.posterior["tau"].values.ravel() < t_r)))
 
-    ks_mu = kstest(ranks_mu, "uniform")
-    ks_tau = kstest(ranks_tau, "uniform")
     return {
         "fake": fake_res,
         "sbc_ranks_mu": np.array(ranks_mu), "sbc_ranks_tau": np.array(ranks_tau),
-        "sbc_ks_p_mu": float(ks_mu.pvalue), "sbc_ks_p_tau": float(ks_tau.pvalue),
+        "sbc_ks_p_mu": float(kstest(ranks_mu, "uniform").pvalue),
+        "sbc_ks_p_tau": float(kstest(ranks_tau, "uniform").pvalue),
     }
 
 
@@ -859,16 +848,11 @@ if __name__ == "__main__":
     df_master = load_and_verify_master_csv()
     write_identification_and_session()
 
-    # --- MODULE 1: PRIMARY ABSCOPAL (J=5; CHEERS 11/51 vs 12/45) ---
     c5_names, c5_k0, c5_n0, c5_k1, c5_n1 = extract_pairs(df_master, ["Primary_Abscopal"])
     c7_names, c7_k0, c7_n0, c7_k1, c7_n1 = extract_pairs(df_master, ["Primary_Abscopal", "Sens_NonComp_Abscopal"])
     m12_names, m12_k0, m12_n0, m12_k1, m12_n1 = extract_pairs(df_master, ["Primary_Abscopal"], mdacc_12wk=True)
-    unp7_df, unp7_or = sample_unpooled_exact_conjugate([
-        BinaryRCT(nm, nm.split()[0], int(a), int(b), int(c), int(d))
-        for nm, a, b, c, d in zip(c7_names, c7_k0, c7_n0, c7_k1, c7_n1)
-    ])
+    unp7_df, unp7_or = sample_unpooled_pairs(c7_names, c7_k0, c7_n0, c7_k1, c7_n1)
 
-    # 4+ Prior Families + FE + 12-wk MDACC + J=7 + Subgroup Shrinkage + Egger Selection
     id_prim   = fit_abscopal_meta(c5_names, c5_k0, c5_n0, c5_k1, c5_n1, mu_prior=(0.0, 1.5), tau_prior="halfnormal", tau_scale=0.75, with_ppc=True)
     id_skep   = fit_abscopal_meta(c5_names, c5_k0, c5_n0, c5_k1, c5_n1, mu_prior=(0.0, 0.35), tau_prior="halfnormal", tau_scale=0.50)
     id_enth   = fit_abscopal_meta(c5_names, c5_k0, c5_n0, c5_k1, c5_n1, mu_prior=(0.50, 0.50), tau_prior="halfnormal", tau_scale=0.75)
@@ -879,23 +863,20 @@ if __name__ == "__main__":
     id_sub    = fit_abscopal_meta(c5_names, c5_k0, c5_n0, c5_k1, c5_n1, covariate=np.array([1, 1, 0, 0, 0]), shrink_sub_sd=0.50)
     id_egger  = fit_abscopal_meta(c5_names, c5_k0, c5_n0, c5_k1, c5_n1, egger_se=True)
 
-    # Req #7: Bayesian Stacking across RE / FE / Skeptical / Turner via Arm-Level PSIS-LOO
     stack_cmp = az.compare({
-        "RE_Primary":  make_arm_loo_idata(id_prim),
-        "FE_Null":     make_arm_loo_idata(id_fe5),
-        "RE_Skeptical":make_arm_loo_idata(id_skep),
-        "RE_Turner":   make_arm_loo_idata(id_turner),
+        "RE_Primary":   make_arm_loo_idata(id_prim),
+        "FE_Null":      make_arm_loo_idata(id_fe5),
+        "RE_Skeptical": make_arm_loo_idata(id_skep),
+        "RE_Turner":    make_arm_loo_idata(id_turner),
     }, ic="loo", method="stacking", var_name="arm_obs")
     st_weights = stack_cmp["weight"].to_dict()
     rng_st = np.random.default_rng(SEED)
     st_pool_or = []
     for nm, id_m in [("RE_Primary", id_prim), ("FE_Null", id_fe5), ("RE_Skeptical", id_skep), ("RE_Turner", id_turner)]:
         n_take = max(1, int(round(st_weights.get(nm, 0.0) * 6000)))
-        draws_m = id_m.posterior["OR_mu"].values.ravel()
-        st_pool_or.append(rng_st.choice(draws_m, size=n_take, replace=True))
+        st_pool_or.append(rng_st.choice(id_m.posterior["OR_mu"].values.ravel(), size=n_take, replace=True))
     stacked_or = np.concatenate(st_pool_or)
 
-    # Prior-only summary (Req #5)
     pr_or = np.exp(id_prim.prior["mu"].values.ravel())
     p_rows = [
         {"spec": "Prior Only: N(0, 1.5)", "J": 0, "OR_med": float(np.median(pr_or)),
@@ -932,13 +913,11 @@ if __name__ == "__main__":
     pd.DataFrame(p_rows + loso_rows).to_csv(t1_path, index=False)
     SAVED_FILES.append(t1_path)
 
-    # --- MODULES 2, 3, 4, SURVIVAL, FORKING PATHS, & SBC/RECOVERY ---
     th_res = run_theelen_pdl1_module(df_master)
     br_res = run_breast_overhaul(df_master)
-    rect_res, alt_res = run_rectal_and_altorki(df_master)
+    rect_res, alt_res = run_rectal_and_altorki()
     surv_res = run_survival_layer()
 
-    # Req #8: Forking-paths cross-module shrinkage check
     br_neg_lr = br_res["t2_draws"]["PD-L1− — Pooled 7FL+756, Single_ICI [Primary FE, tau=0]"]["lror"]
     br_itt_lr = br_res["t2_draws"]["ITT — Pooled 7FL+756, Single_ICI (assumed tau=0)"]["lror"]
     fp_df = run_forking_paths_shrinkage([
@@ -954,10 +933,10 @@ if __name__ == "__main__":
     val_res = run_fake_data_and_sbc(c5_n0, c5_n1)
 
     # ==========================================================================
-    # EXPORT AUTO-SYNCED `data/summary_metrics.json` (ZERO HAND-TYPED NUMBERS!)
+    # EXPORT AUTO-SYNCED `data/summary_metrics.json`
     # ==========================================================================
-    r_pr = p_rows[1]; r_sk = p_rows[2]; r_en = p_rows[3]; r_tu = p_rows[4]; r_fe = p_rows[5]
-    r_12 = p_rows[6]; r_j7 = p_rows[7]; r_eg = p_rows[8]; r_x0 = p_rows[9]; r_x1 = p_rows[10]
+    r_pr = p_rows[1]; r_sk = p_rows[2]; r_en = p_rows[3]; r_tu = p_rows[4]
+    r_12 = p_rows[6]; r_eg = p_rows[8]; r_x0 = p_rows[9]; r_x1 = p_rows[10]
     b_itt = br_res["t2_df"].iloc[0]; b_fe = br_res["t2_df"].iloc[1]
     b_t35 = br_res["t2_df"].iloc[2]; b_t75 = br_res["t2_df"].iloc[3]; b_t15 = br_res["t2_df"].iloc[4]
     b_7fl = br_res["t2_df"].iloc[5]; b_756 = br_res["t2_df"].iloc[6]
@@ -969,7 +948,8 @@ if __name__ == "__main__":
     grid_alt = np.linspace(0.0, 0.70, 71)
     ibh_m = bliss_hazard_np(alt_res["p11_mpr"])[:, None] - bliss_hazard_np(grid_alt)[None, :] - bliss_hazard_np(alt_res["p01_mpr"])[:, None]
     ibh_p = bliss_hazard_np(alt_res["p11_pcr"])[:, None] - bliss_hazard_np(grid_alt)[None, :] - bliss_hazard_np(alt_res["p01_pcr"])[:, None]
-    mpr_p95 = float(grid_alt[np.where(np.percentile(ibh_m, 2.5, axis=0) > 0)[0][-1]] * 100)
+    pos_m = np.where(np.percentile(ibh_m, 2.5, axis=0) > 0)[0]
+    mpr_p95 = float(grid_alt[pos_m[-1]] * 100) if len(pos_m) > 0 else 0.0
     mpr_med_c = float(grid_alt[np.argmin(np.abs(np.median(ibh_m, axis=0)))] * 100)
 
     idx_fow = int(np.argmin(np.abs(rect_res["p00_grid"] - 0.066)))
@@ -1057,10 +1037,14 @@ if __name__ == "__main__":
     # FIG 1: Primary Forest + Stacked BMA + Predictive Slab
     fig, ax = plt.subplots(figsize=(13.8, 7.8))
     fig.subplots_adjust(top=0.80, bottom=0.11, left=0.26, right=0.60)
-    add_header(fig, "Figure 1. Primary Analysis: Focal RT Added to ICI in Metastatic Trials (01 → 11)",
-               "Comparative RCTs (J=5; CHEERS corrected 11/51 vs 12/45) • Thick=66%, thin=95% CrI • Equals interaction ONLY if RT-alone=0")
+    add_header(
+        fig,
+        "Figure 1. Primary Analysis: Focal RT Added to ICI in Metastatic Trials (01 → 11)",
+        "Comparative RCTs (J=5; CHEERS corrected 11/51 vs 12/45) • Thick=66%, thin=95% CrI • Equals interaction ONLY if RT-alone=0",
+    )
     pred5 = np.exp(np.random.default_rng(SEED).normal(p5["mu"].values.ravel(), p5["tau"].values.ravel()))
-    ax.axvspan(0.80, 1.25, color="#f1f5f9", zorder=0); ax.axvline(1.0, color="#0f172a", ls="--", lw=1.3, zorder=1)
+    ax.axvspan(0.80, 1.25, color="#f1f5f9", zorder=0)
+    ax.axvline(1.0, color="#0f172a", ls="--", lw=1.3, zorder=1)
     f_ent = [
         ("Future Trial 95% Predictive Slab", pred5, "#64748b", True, "", True),
         ("Stacked BMA (RE/FE/Skep/Turner)",  stacked_or, "#0f766e", True, "", False),
@@ -1083,7 +1067,7 @@ if __name__ == "__main__":
     ax.set_xlabel("Add-On Odds Ratio (Log Scale; Shaded = ROPE [0.80–1.25])"); style_axes(ax, "x")
     save_fig(fig, "fig01_primary_abscopal_forest.png")
 
-    # FIG 2: Prior Sensitivity & Prior-Only Updating (Req #5)
+    # FIG 2: Prior Sensitivity & Prior-Only Updating
     fig, ax = plt.subplots(figsize=(13.4, 6.2))
     fig.subplots_adjust(top=0.80, bottom=0.13, left=0.30, right=0.62)
     add_header(fig, "Figure 2. Primary Abscopal Prior Sensitivity & Prior-Only Comparison",
@@ -1110,15 +1094,15 @@ if __name__ == "__main__":
     ax.set_xlabel("Pooled Add-On Odds Ratio (Log Scale)"); style_axes(ax, "x")
     save_fig(fig, "fig02_prior_sensitivity_abscopal.png")
 
-    # FIG 3: Heterogeneity tau Prior vs Posterior Side-by-Side (Req #9)
+    # FIG 3: Heterogeneity tau Prior vs Posterior Side-by-Side
     fig, ax = plt.subplots(figsize=(11.5, 5.6))
     fig.subplots_adjust(top=0.75, bottom=0.14, left=0.10, right=0.96)
     add_header(fig, r"Figure 3. Heterogeneity ($\tau$) Prior vs. Posterior Comparison (J=5)",
                r"With J=5 studies, posterior $\tau$ remains strongly shaped by the prior (HalfNormal vs Empirical Turner LogNormal)")
     gt = np.linspace(0.0, 1.8, 240)
     for arr, col, lbl, ls in [
-        (id_prim.prior["tau"].values.ravel(),     "#94a3b8", "Prior: HalfNormal(0.75)", "--"),
-        (p5["tau"].values.ravel(),                "#0284c7", f"Posterior (HN 0.75): med={r_pr['tau_med']:.2f} ({r_pr['tau_lo95']:.2f}–{r_pr['tau_hi95']:.2f})", "-"),
+        (id_prim.prior["tau"].values.ravel(),       "#94a3b8", "Prior: HalfNormal(0.75)", "--"),
+        (p5["tau"].values.ravel(),                  "#0284c7", f"Posterior (HN 0.75): med={r_pr['tau_med']:.2f} ({r_pr['tau_lo95']:.2f}–{r_pr['tau_hi95']:.2f})", "-"),
         (id_turner.posterior["tau"].values.ravel(), "#0f766e", f"Posterior (Turner LN): med={r_tu['tau_med']:.2f} ({r_tu['tau_lo95']:.2f}–{r_tu['tau_hi95']:.2f})", "-"),
     ]:
         kd = gaussian_kde(np.concatenate([-arr, arr])); kd.set_bandwidth(kd.factor * 1.15)
@@ -1152,7 +1136,7 @@ if __name__ == "__main__":
     ax.set_xlabel("Pooled Non-Irradiated Odds Ratio (Log Scale)"); style_axes(ax, "x")
     save_fig(fig, "fig04_loso_and_selection_sensitivity.png")
 
-    # FIG 5: Formal PD-L1 NSCLC Interaction Test (Theelen et al., LRM 2021 — §7)
+    # FIG 5: Formal PD-L1 NSCLC Interaction Test
     fig, ax = plt.subplots(figsize=(13.2, 5.8))
     fig.subplots_adjust(top=0.80, bottom=0.14, left=0.26, right=0.63)
     add_header(fig, "Figure 5. Formal PD-L1-Stratified NSCLC Interaction Test (Theelen et al., LRM 2021)",
@@ -1176,7 +1160,7 @@ if __name__ == "__main__":
     ax.set_xlabel("Best Abscopal Response Odds Ratio by PD-L1 Stratum (Log Scale)"); style_axes(ax, "x")
     save_fig(fig, "fig05_theelen_nsclc_pdl1_interaction.png")
 
-    # FIG 6: Breast 2x2 DiD on ARD Scale + Implied RT Main Effect Falsification (§4.1, §8)
+    # FIG 6: Breast 2x2 DiD on ARD Scale + Implied RT Main Effect Falsification
     fig, ax = plt.subplots(figsize=(13.8, 6.8))
     fig.subplots_adjust(top=0.80, bottom=0.12, left=0.31, right=0.61)
     add_header(fig, "Figure 6. Breast Cross-Trial 2×2 Interaction (ARD) & Implied RT Falsification Check",
@@ -1200,7 +1184,7 @@ if __name__ == "__main__":
     ax.set_xlabel("Additive Risk Difference Interaction (Percentage Points; Shaded = ±5 pp ROPE)"); style_axes(ax, "x")
     save_fig(fig, "fig06_breast_ard_and_falsification.png")
 
-    # FIG 7: Signed-Bias Tipping Curve (δ Log-OR Offset — §5)
+    # FIG 7: Signed-Bias Tipping Curve
     fig, ax = plt.subplots(figsize=(11.5, 5.8))
     fig.subplots_adjust(top=0.75, bottom=0.14, left=0.11, right=0.96)
     add_header(fig, "Figure 7. Greenland Signed-Bias Sensitivity: Breast PD-L1− Cross-Trial Logit DiD",
@@ -1216,7 +1200,7 @@ if __name__ == "__main__":
     ax.legend(loc="lower left", bbox_to_anchor=(0.0, 1.02), ncol=2, frameon=False); style_axes(ax, "both")
     save_fig(fig, "fig07_breast_signed_bias_delta.png")
 
-    # FIG 8: Clinical-Unit Tipping Point Curve (True Neo-CheckRay Control p10 — §5)
+    # FIG 8: Clinical-Unit Tipping Point Curve
     fig, ax = plt.subplots(figsize=(11.5, 5.8))
     fig.subplots_adjust(top=0.75, bottom=0.14, left=0.11, right=0.96)
     add_header(fig, r"Figure 8. Clinical Tipping Point: True Neo-CheckRay PD-L1− Control Rate ($p_{10}$)",
@@ -1233,14 +1217,13 @@ if __name__ == "__main__":
     ax.legend(loc="lower left", bbox_to_anchor=(0.0, 1.02), ncol=3, frameon=False); style_axes(ax, "both")
     save_fig(fig, "fig08_breast_p10_tipping_curve.png")
 
-    # FIG 9: Full 144-Specification Curve (§9)
+    # FIG 9: Full 144-Specification Curve
     fig, ax = plt.subplots(figsize=(12.2, 5.8))
     fig.subplots_adjust(top=0.75, bottom=0.14, left=0.10, right=0.96)
     sdf = br_res["spec_df"].sort_values("Pr_gt0").reset_index(drop=True)
     add_header(fig, "Figure 9. Breast PD-L1− Specification Curve Across All 144 Analytical Combinations",
                f"3 comparators × 2 arm poolings × 2 priors × 4 assumed τ × 3 scales  •  Pr(>0): {M['spec_min_pr']}–{M['spec_max_pr']} | Pr(>MCID): {M['spec_min_mcid']}–{M['spec_max_mcid']}")
-    sc_cols = {"ARD": "#be123c", "Bliss-Hazard": "#0284c7", "Logit ROR": "#0f766e"}
-    for sc_nm, col in sc_cols.items():
+    for sc_nm, col in [("ARD", "#be123c"), ("Bliss-Hazard", "#0284c7"), ("Logit ROR", "#0f766e")]:
         sub_s = sdf[sdf["scale"] == sc_nm]
         ax.scatter(sub_s.index, sub_s["Pr_gt0"] * 100, color=col, s=24, alpha=0.85, label=f"{sc_nm}: Pr(>0)")
         ax.scatter(sub_s.index, sub_s["Pr_gt_MCID"] * 100, color=col, s=18, marker="x", alpha=0.65, label=f"{sc_nm}: Pr(>MCID)")
@@ -1251,7 +1234,7 @@ if __name__ == "__main__":
     ax.legend(loc="lower left", bbox_to_anchor=(0.0, 1.02), ncol=3, frameon=False, fontsize=8.0); style_axes(ax, "both")
     save_fig(fig, "fig09_breast_144_specification_curve.png")
 
-    # FIG 10: Power-Prior External Borrowing Sweep (Breast 7FL+756 & Rectal FOWARC — Req #10)
+    # FIG 10: Power-Prior External Borrowing Sweep
     fig, ax = plt.subplots(figsize=(11.8, 5.8))
     fig.subplots_adjust(top=0.75, bottom=0.14, left=0.10, right=0.96)
     add_header(fig, "Figure 10. Normalized Power-Prior External Borrowing Sweep (W = 0 to 1)",
@@ -1267,7 +1250,7 @@ if __name__ == "__main__":
     ax.legend(loc="lower left", bbox_to_anchor=(0.0, 1.02), ncol=2, frameon=False); style_axes(ax, "both")
     save_fig(fig, "fig10_power_prior_borrowing_sweep.png")
 
-    # FIG 11: Altorki Conditional Bounds (MPR & pCR — Never Point Estimates!)
+    # FIG 11: Altorki Conditional Bounds
     fig, ax = plt.subplots(figsize=(11.6, 5.8))
     fig.subplots_adjust(top=0.74, bottom=0.14, left=0.11, right=0.96)
     add_header(fig, "Figure 11. Operable NSCLC (Altorki): Conditional Bliss-Hazard Bounds Only",
@@ -1282,7 +1265,7 @@ if __name__ == "__main__":
     ax.legend(loc="lower left", bbox_to_anchor=(0.0, 1.02), ncol=2, frameon=False); style_axes(ax, "both")
     save_fig(fig, "fig11_altorki_conditional_bounds.png")
 
-    # FIG 12: Time-to-Event Survival Layer (Req #12 — Response as Surrogate)
+    # FIG 12: Time-to-Event Survival Layer
     fig, ax = plt.subplots(figsize=(13.4, 6.6))
     fig.subplots_adjust(top=0.80, bottom=0.13, left=0.31, right=0.65)
     add_header(fig, "Figure 12. Time-to-Event Survival Layer: Abscopal Trials vs. Curative Phase III Trials",
@@ -1290,10 +1273,10 @@ if __name__ == "__main__":
     ax.axvline(1.0, color="#0f172a", ls="--", lw=1.3, zorder=1)
     sp = surv_res["pooled"]
     s_ent = [
-        ("Curative Ph2/3 Pooled OS (KN-867, S1914, JAVELIN)", sp["Curative_OS"]["draws"],  "#be123c", True),
+        ("Curative Ph2/3 Pooled OS (KN-867, S1914, JAVELIN)",  sp["Curative_OS"]["draws"],  "#be123c", True),
         ("Curative Ph2/3 Pooled EFS/PFS (KN-867, I-SABR, JAV)", sp["Curative_EFS"]["draws"], "#d97706", True),
-        ("Abscopal Pooled OS (Theelen, CHEERS, Schoenfeld)",   sp["Abscopal_OS"]["draws"],  "#0284c7", True),
-        ("Abscopal Pooled PFS (Theelen, CHEERS, Schoenfeld)",  sp["Abscopal_PFS"]["draws"], "#0f766e", True),
+        ("Abscopal Pooled OS (Theelen, CHEERS, Schoenfeld)",    sp["Abscopal_OS"]["draws"],  "#0284c7", True),
+        ("Abscopal Pooled PFS (Theelen, CHEERS, Schoenfeld)",   sp["Abscopal_PFS"]["draws"], "#0f766e", True),
     ]
     hdr12 = f"{'Pooled HR (95% CrI)':<21}  {'Pr(HR<1)':>8}"
     ax.text(1.03, 1.02, hdr12, transform=ax.transAxes, ha="left", va="bottom", fontsize=8.9, fontweight="bold", family="monospace", color="#334155")
@@ -1308,12 +1291,12 @@ if __name__ == "__main__":
     ax.set_xlabel("Hazard Ratio (Log Scale; HR < 1 Favors RT + ICI)"); style_axes(ax, "x")
     save_fig(fig, "fig12_survival_surrogacy_layer.png")
 
-    # FIG 13: Arm-Level PSIS-LOO Pareto-k & Arm-Level PPC (Req #13)
+    # FIG 13: Arm-Level PSIS-LOO Pareto-k
     fig, ax = plt.subplots(figsize=(12.2, 5.8))
     fig.subplots_adjust(top=0.74, bottom=0.16, left=0.10, right=0.96)
     add_header(fig, r"Figure 13. Arm-Level PSIS-LOO Pareto $\hat{k}$ Across All 10 Primary RCT Arms",
                f"Stacking weights (arm-level LOO): {M['stack_weights']}")
-    arm_names = [f"{n.split()[0]}\n[ICI]" for n in c5_names] + [f"{n.split()[0]}\n[+RT]" for n in c5_names]
+    arm_names = [f"{n.split('_')[0]}\n[ICI]" for n in c5_names] + [f"{n.split('_')[0]}\n[+RT]" for n in c5_names]
     pk_p = np.asarray(az.loo(make_arm_loo_idata(id_prim), pointwise=True, var_name="arm_obs").pareto_k)
     pk_f = np.asarray(az.loo(make_arm_loo_idata(id_fe5),  pointwise=True, var_name="arm_obs").pareto_k)
     xa = np.arange(len(arm_names))
@@ -1324,13 +1307,12 @@ if __name__ == "__main__":
     ax.set_ylabel(r"Arm-Level Pareto Shape, $\hat{k}$"); ax.legend(loc="lower left", bbox_to_anchor=(0.0, 1.02), ncol=4, frameon=False); style_axes(ax, "y")
     save_fig(fig, "fig13_arm_level_psis_loo.png")
 
-    # FIG 14: Fake-Data Recovery & Simulation-Based Calibration (SBC — Req #13)
+    # FIG 14: Fake-Data Recovery & SBC
     fig, axes = plt.subplots(1, 2, figsize=(13.6, 5.4))
     fig.subplots_adjust(top=0.76, bottom=0.14, left=0.08, right=0.96, wspace=0.30)
     add_header(fig, "Figure 14. Pipeline Validation: Fake-Data Recovery & Simulation-Based Calibration (SBC)",
                f"Numerical validity audit only (does not validate exchangeability) • SBC KS p-values: μ p={val_res['sbc_ks_p_mu']:.2f}, τ p={val_res['sbc_ks_p_tau']:.2f}")
 
-    # Left: Fake-data recovery (True Null vs True Effect)
     axL = axes[0]
     for idx, (tag, col) in enumerate([("Null (mu=0.0)", "#475569"), ("True Effect (mu=+1.0)", "#be123c")]):
         fd = val_res["fake"][tag]
@@ -1340,7 +1322,6 @@ if __name__ == "__main__":
     axL.set_xlabel("Recovered Posterior Log-OR (μ)"); axL.set_title("A. Fake-Data Recovery (Exact n0, n1)", loc="left", fontsize=10.5, fontweight="bold")
     axL.legend(frameon=False, loc="upper left"); style_axes(axL, "x")
 
-    # Right: SBC Rank ECDF Calibration
     axR = axes[1]
     ug = np.linspace(0, 1, 101)
     ec_m = np.mean(val_res["sbc_ranks_mu"][:, None] <= ug[None, :], axis=0)
