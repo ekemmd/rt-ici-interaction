@@ -12,9 +12,12 @@ project:
 website:
   title: "RT × ICI Interaction in Stan"
   navbar:
+    background: light
+    foreground: dark
+    border: true
     left:
       - href: index.qmd
-        text: Bayesian Synthesis & Stan Models
+        text: Analysis & Models
     right:
       - icon: github
         href: https://github.com/ekemmd/rt-ici-interaction
@@ -23,13 +26,16 @@ website:
 format:
   html:
     theme:
-      - cosmo
+      - default
       - styles.scss
     toc: true
-    toc-depth: 3
+    toc-depth: 2
     toc-location: left
+    toc-title: "Contents"
     number-sections: true
     smooth-scroll: true
     lightbox: true
     code-copy: true
     code-fold: true
+    fig-responsive: true
+    max-width: 1120px
