@@ -5,7 +5,8 @@ project:
     - analysis.py
     - data/*.csv
     - downloads/*.zip
-
+    - data/*.json
+    - figures/*.png
 website:
   title: "RT × ICI Interaction Synthesis"
   navbar:
